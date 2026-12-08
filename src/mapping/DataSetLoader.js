@@ -1,14 +1,15 @@
 const DataSet = require('../DataSet');
 const DataTable = require('../DataTable');
 const QueryResultMapper = require('./QueryResultMapper');
+const { SchemaMismatchError } = require('../errors');
 
 class DataSetLoader {
     static fromRecordsets(recordsets, options = {}) {
         if (!Array.isArray(recordsets)) {
-            throw new Error('DataSet.fromRecordsets() expects an array of recordsets.');
+            throw new SchemaMismatchError('DataSet.fromRecordsets() expects an array of recordsets.');
         }
 
-        const dataSet = new DataSet(options.dataSetName || options.name || '');
+        const dataSet = new DataSet(options.dataSetName || options.name || 'NewDataSet');
         const tableNames = options.tableNames || options.tables || [];
 
         recordsets.forEach((recordset, index) => {
@@ -22,7 +23,7 @@ class DataSetLoader {
             dataSet.addTable(table);
         });
 
-        addRelations(dataSet, options.relations || []);
+        addRelations(dataSet, options.relations || [], options.createConstraints !== false);
         return dataSet;
     }
 
@@ -51,15 +52,25 @@ function resolveTableOptions(options, tableNames, index) {
     return {};
 }
 
-function addRelations(dataSet, relations) {
+function addRelations(dataSet, relations, createConstraints) {
     for (const relation of relations) {
-        dataSet.addRelation(
+        const added = dataSet.addRelation(
             relation.name || relation.relationName,
             relation.parentTable,
             relation.childTable,
-            relation.parentColumn,
-            relation.childColumn
+            relation.parentColumns || relation.parentColumn,
+            relation.childColumns || relation.childColumn,
+            relation.createConstraints !== undefined ? relation.createConstraints !== false : createConstraints
         );
+        if (relation.nested) {
+            added.nested = true;
+        }
+        const fk = added.childKeyConstraint;
+        if (fk) {
+            if (relation.deleteRule !== undefined) fk.deleteRule = relation.deleteRule;
+            if (relation.updateRule !== undefined) fk.updateRule = relation.updateRule;
+            if (relation.acceptRejectRule !== undefined) fk.acceptRejectRule = relation.acceptRejectRule;
+        }
     }
 }
 

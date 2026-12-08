@@ -1,7 +1,7 @@
 {
   "name": "dotnet-datatable",
-  "version": "2.1.0",
-  "description": ".NET-style DataTable, DataRow, DataView and DataSet for JavaScript/Node.js with schema inference, RowState tracking and query result mapping from any database client.",
+  "version": "3.0.0",
+  "description": "Faithful port of .NET System.Data to JavaScript: DataTable, DataRow, DataColumn, DataView, DataSet, DataRelation, constraints, ADO.NET expressions, RowState/versions, LoadOption, Merge, XML/DiffGram, DataTableReader and LINQ to DataSet.",
   "main": "src/index.js",
   "type": "commonjs",
   "types": "./index.d.ts",
@@ -20,7 +20,7 @@
     }
   },
   "scripts": {
-    "test": "node --test __tests__/test.js"
+    "test": "node --test __tests__/test.js __tests__/dotnet.test.js"
   },
   "repository": {
     "type": "git",
@@ -53,8 +53,18 @@
     "csharp",
     "vbnet",
     "asp.net",
-    "aspnet"
+    "aspnet",
+    "datatablereader",
+    "linq",
+    "diffgram",
+    "dataexpression",
+    "constraints",
+    "foreign-key",
+    "system.data"
   ],
   "author": "mazeor",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
 }

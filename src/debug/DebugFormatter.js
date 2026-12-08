@@ -98,7 +98,7 @@ function formatDataRowCollection(collection, options = {}) {
     const columns = table ? table.columns.toArray() : [];
     const columnNames = columns.map(column => column.columnName);
     const records = collection.toArray()
-        .filter(row => typeof row.getRowState !== 'function' || row.getRowState() !== 'DELETED')
+        .filter(row => row.rowState !== 'DELETED')
         .slice(0, DebugPreview.normalizeMaxRows(options.maxRows))
         .map(row => DebugTableSerializer.rowToObject(row, { columns, serializeValues: true }));
 

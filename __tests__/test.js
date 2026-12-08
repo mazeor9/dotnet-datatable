@@ -228,7 +228,7 @@ test('DataTable.applyChangeSet applies added/modified/deleted by primary key', (
         { id: 2, name: 'Bob' }
     ], { tableName: 'Users', primaryKey: 'id' });
 
-    const source = target.clone();
+    const source = target.copy();
     source.find(1).set('name', 'Alice Updated');
     source.find(2).delete();
     source.addRow({ id: 3, name: 'Cara' });
@@ -249,7 +249,7 @@ test('DataTable.applyChangeSet supports primary key changes via originalKey', ()
         { id: 1, name: 'Alice' }
     ], { tableName: 'Users', primaryKey: 'id' });
 
-    const source = target.clone();
+    const source = target.copy();
     source.find(1).set('id', 10);
     source.find(10).set('name', 'Alice Moved');
 
@@ -268,7 +268,7 @@ test('DataSet.applyChangeSet applies table changesets', () => {
     users.addRow({ id: 1, name: 'Mario' });
     users.acceptChanges();
 
-    const source = target.clone();
+    const source = target.copy();
     source.table('Users').find(1).set('name', 'Mario Updated');
     source.table('Users').addRow({ id: 2, name: 'Laura' });
 
@@ -334,7 +334,7 @@ test('addRow(object) and addRow(array)', () => {
     assert.equal(b.getRowState(), DataRowState.ADDED);
 });
 
-test('clone() copies schema including options and primary key', () => {
+test('clone() copies schema only and copy() copies schema and data', () => {
     const users = new DataTable('Users');
     users.addColumn('id', 'number', { allowNull: false, readOnly: true, defaultValue: 0, caption: 'ID' });
     users.addColumn('email', 'string', { unique: true, defaultValue: '' });
@@ -356,9 +356,13 @@ test('clone() copies schema including options and primary key', () => {
     assert.equal(emailCol.unique, true);
     assert.deepEqual(copy.getPrimaryKey(), ['id']);
 
-    assert.equal(copy.rows.count, 1);
-    assert.equal(copy.rows[0].get('email'), 'a@test.com');
-    assert.equal(copy.rows[0].get('emailUpper'), 'A@TEST.COM');
+    assert.equal(copy.rows.count, 0);
+
+    const full = users.copy();
+    assert.equal(full.rows.count, 1);
+    assert.equal(full.rows[0].get('email'), 'a@test.com');
+    assert.equal(full.rows[0].get('emailUpper'), 'A@TEST.COM');
+    assert.equal(full.rows[0].getRowState(), DataRowState.ADDED);
 });
 
 test('DataTable.merge updates by primary key, inserts missing rows, and adds missing schema', () => {
@@ -373,7 +377,9 @@ test('DataTable.merge updates by primary key, inserts missing rows, and adds mis
     source.addRow({ id: 1, name: 'Alice Remote', email: 'alice@new.test', role: 'admin' });
     source.addRow({ id: 2, name: 'Bob Remote', email: 'bob@new.test', role: 'user' });
     source.addRow({ id: 3, name: 'Cara', email: 'cara@new.test', role: 'guest' });
+    source.acceptChanges();
 
+    const overwrite = users.copy();
     const result = users.merge(source, {
         preserveChanges: true,
         missingSchemaAction: 'add'
@@ -383,11 +389,20 @@ test('DataTable.merge updates by primary key, inserts missing rows, and adds mis
     assert.equal(result.updatedRows, 2);
     assert.equal(result.insertedRows, 1);
     assert.equal(users.rows.count, 3);
-    assert.equal(users.find(1).get('name'), 'Alice Remote');
+    // preserveChanges = true (.NET): incoming values go to the Original version, Current is kept.
+    assert.equal(users.find(1).get('name'), 'Alice');
+    assert.equal(users.find(1).get('name', 'original'), 'Alice Remote');
     assert.equal(users.find(2).get('name'), 'Bobby Local');
-    assert.equal(users.find(2).get('email'), 'bob@new.test');
-    assert.equal(users.find(2).get('role'), 'user');
+    assert.equal(users.find(2).get('email', 'original'), 'bob@new.test');
+    assert.equal(users.find(2).getRowState(), DataRowState.MODIFIED);
     assert.equal(users.find(3).get('role'), 'guest');
+    assert.equal(users.find(3).getRowState(), DataRowState.UNCHANGED);
+
+    // preserveChanges = false: incoming Current and Original overwrite the target row.
+    overwrite.merge(source, false, 'add');
+    assert.equal(overwrite.find(2).get('name'), 'Bob Remote');
+    assert.equal(overwrite.find(2).get('role'), 'user');
+    assert.equal(overwrite.find(2).getRowState(), DataRowState.UNCHANGED);
 });
 
 test('DataTable.merge can ignore source columns missing from the target schema', () => {
@@ -718,9 +733,11 @@ test('DataTable exports objects and tracks Added, Modified, Deleted changes', ()
     users.find(1).delete();
 
     assert.equal(added.getRowState(), DataRowState.ADDED);
-    assert.equal(users.getChanges().length, 2);
-    assert.equal(users.getChanges('Added').length, 1);
-    assert.equal(users.getChanges('Deleted').length, 1);
+    assert.equal(users.getChangedRows().length, 2);
+    assert.equal(users.getChanges().rows.count, 2);
+    assert.equal(users.getChanges('Added').rows.count, 1);
+    assert.equal(users.getChanges('Deleted').rows.count, 1);
+    assert.equal(users.getChanges('Modified'), null);
 
     const exported = users.toObjects({
         includeDeleted: true,
@@ -1070,7 +1087,7 @@ test('serialize/deserialize roundtrip preserves schema and row states', () => {
     assert.deepEqual(copy.getPrimaryKey(), ['id']);
     assert.equal(copy.find(1).get('name'), 'A2');
     assert.equal(copy.find(2), null);
-    assert.equal(copy.getChanges().length, 2);
+    assert.equal(copy.getChangedRows().length, 2);
 });
 
 test('join() supports inner join', () => {

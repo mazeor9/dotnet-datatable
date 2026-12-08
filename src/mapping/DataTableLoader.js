@@ -1,4 +1,5 @@
 const DataRowState = require('../enums/DataRowState');
+const { DataRowAction } = require('../enums');
 const {
     ColumnNotFoundError,
     SchemaMismatchError,
@@ -13,7 +14,6 @@ const {
     normalizeRecords
 } = require('../utils/objectUtils');
 const {
-    cloneValues,
     describeValueType,
     normalizeRowState
 } = require('../utils/typeUtils');
@@ -55,24 +55,38 @@ class DataTableLoader {
 
         this._handleExtraColumns(table, normalized, opts);
 
-        const row = table.newRow();
+        const rowValues = {};
         for (const column of table.columns) {
             if (column.isComputed) {
                 continue;
             }
             if (!Object.prototype.hasOwnProperty.call(normalized, column.columnName)) {
+                rowValues[column.columnName] = column._createDefaultValue();
                 continue;
             }
-            this._setRowColumnValue(row, column, normalized[column.columnName], opts);
+            rowValues[column.columnName] = this._convertColumnValue(column, normalized[column.columnName], opts);
         }
 
-        table.rows.add(row);
-        row._setRowState(normalizeRowState(opts.rowState, DataRowState.UNCHANGED));
-
-        if (opts.preserveOriginalValues !== false) {
-            row._originalValues = cloneValues(row._values);
+        const state = normalizeRowState(opts.rowState, DataRowState.UNCHANGED);
+        let current = rowValues;
+        let original;
+        switch (state) {
+            case DataRowState.ADDED:
+                original = null;
+                break;
+            case DataRowState.MODIFIED:
+                original = { ...rowValues };
+                break;
+            case DataRowState.DELETED:
+                original = rowValues;
+                current = null;
+                break;
+            default:
+                original = rowValues;
+                break;
         }
-
+        const row = new table._RowClass(table, undefined, true);
+        table._attachRow(row, current, original, undefined, DataRowAction.Add, true);
         return row;
     }
 
@@ -242,9 +256,6 @@ class DataTableLoader {
             }
         }
 
-        if (table?.rows && typeof table.rows._rebuildIndexes === 'function') {
-            table.rows._rebuildIndexes();
-        }
     }
 
     static _applyColumnDefinition(table, definition) {
@@ -255,10 +266,10 @@ class DataTableLoader {
         if ((column.dataType === null || column.dataType === 'any') && (definition.type || definition.dataType)) {
             column.dataType = definition.type || definition.dataType;
         }
-        if (definition.allowNull !== undefined) column.allowNull = definition.allowNull;
+        if (definition.allowNull !== undefined && !(definition.allowNull && column.isPrimaryKey)) column.allowNull = definition.allowNull;
         if (definition.defaultValue !== undefined) column.defaultValue = definition.defaultValue;
         if (definition.maxLength !== undefined) column.maxLength = definition.maxLength;
-        if (definition.unique !== undefined) column.unique = definition.unique;
+        if (definition.unique !== undefined && !(definition.unique === false && column.isPrimaryKey)) column.unique = definition.unique;
         if (definition.readOnly !== undefined) column.readOnly = definition.readOnly;
         if (definition.caption !== undefined) column.caption = definition.caption;
         if (definition.sourceColumn !== undefined) column.sourceColumn = definition.sourceColumn;
@@ -309,24 +320,24 @@ class DataTableLoader {
         }
     }
 
-    static _setRowColumnValue(row, column, value, opts) {
+    static _convertColumnValue(column, value, opts) {
+        if (value === undefined || value === null) {
+            return null;
+        }
         if (opts.validateSchema === false) {
-            row._values[column.columnName] = value;
-            return;
+            return value;
         }
 
         const targetType = column.dataType || 'any';
-        const converted = opts.convertTypes === false
-            ? value
-            : TypeMapper.convertValue(value, targetType, { strict: opts.strict });
-
         try {
-            row.set(column.columnName, converted);
+            const converted = opts.convertTypes === false
+                ? value
+                : TypeMapper.convertValue(value, targetType, { strict: opts.strict });
+            return column._coerce(converted);
         } catch (error) {
             if (error instanceof TypeMismatchError && opts.strict !== true) {
-                column.dataType = 'any';
-                row._values[column.columnName] = value;
-                return;
+                column._changeDataType('any', { convert: true });
+                return value;
             }
 
             if (error instanceof TypeMismatchError) {

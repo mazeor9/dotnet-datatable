@@ -1,6 +1,8 @@
 # dotnet-datatable
 
-A .NET-style DataTable library for JavaScript and Node.js. Build typed in-memory tables with DataRow access, DataView filtering and sorting, DataSet relationships, row state tracking, schema validation, merge operations and query result mapping from any database client.
+A faithful port of .NET **System.Data** to JavaScript and Node.js. It includes `DataTable`, `DataRow`, `DataColumn`, `DataView`, `DataRowView`, `DataSet`, `DataRelation`, constraints and the ADO.NET expression language. It also covers row states and row versions, `LoadOption`, `Merge`, `GetChanges`, XML/XSD/DiffGram serialization, `DataTableReader` and LINQ to DataSet. There are no runtime dependencies.
+
+If you know ADO.NET you already know this library: the class names, members, state machine, events and exceptions follow System.Data (.NET Framework and .NET Core / .NET 5+). Members use camelCase.
 
 <div align="center">
   <p>
@@ -25,52 +27,49 @@ A .NET-style DataTable library for JavaScript and Node.js. Build typed in-memory
   </p>
 </div>
 
-## Features
-
-- Strongly typed columns
-- Computed columns via `expression` (string or function)
-- Row management
-- Row editing with row versions (`current/original/proposed`)
-- Sorting and filtering
-- Data validation
-- Fast primary key lookups and unique checks (internal indexes)
-- Unique / check constraints and DataSet foreign key constraints (optional enforcement)
-- ChangeSet apply + command generation for sync/patch workflows
-- Query result loading from plain objects and common SQL client result shapes
-- Database result mapping without database drivers or connections
-- Schema inference and original value tracking
-- Enterprise-style merge for DataTable and DataSet
-- Backend change tracking and broad provider result mapping
-- Full serialization/deserialization (schema + row state + original/proposed values)
-- In-memory relational helpers (join, groupBy, distinct, union)
-
 ## Table of Contents
 
-- [Why dotnet-datatable?](#why-dotnet-datatable)
+- [What's new in 3.0](#whats-new-in-30)
 - [Installation](#installation)
-- [Basic Usage](#basic-usage)
-- [TypeScript Support](#typescript-support)
-- [Debugging & Inspection](#debugging--inspection)
-- [Database Integration](#database-integration)
-- [Provider Result Mapping](#provider-result-mapping)
-- [Features](#features)
-- [Methods](#methods)
-  - [Table Operations](#table-operations)
-  - [Row Operations](#row-operations)
-  - [Row State Management](#row-state-management)
-  - [Data Operations](#data-operations)
-  - [Query Result Loading](#query-result-loading)
-  - [Merge Operations](#merge-operations)
-  - [Advanced Filtering](#advanced-filtering-criteria)
-  - [Column Operations](#column-operations)
-  - [Table Manipulation](#table-manipulation)
-  - [DataSet Operations](#dataset-operations)
-  - [DataView Operations](#dataview-operations)
-  - [Schema Management](#advanced-schema-management)
-- [Supported Data Types](#supported-data-types)
-- [Advanced Database Usage](#advanced-database-usage)
-- [Error Handling](#error-handling)
-- [License](#license)
+- [Quick start](#quick-start)
+- [C# → JavaScript cheat sheet](#c--javascript-cheat-sheet)
+- [DataColumn](#datacolumn)
+- [DataRow: states, versions and editing](#datarow-states-versions-and-editing)
+- [Constraints](#constraints)
+- [Events](#events)
+- [Expressions: Select, Compute and computed columns](#expressions-select-compute-and-computed-columns)
+- [DataView and DataRowView](#dataview-and-datarowview)
+- [DataSet and DataRelation](#dataset-and-datarelation)
+- [Loading data: Load, LoadOption, LoadDataRow, DataTableReader](#loading-data-load-loadoption-loaddatarow-datatablereader)
+- [Merge, GetChanges, Copy and Clone](#merge-getchanges-copy-and-clone)
+- [XML, XSD and DiffGram](#xml-xsd-and-diffgram)
+- [LINQ to DataSet](#linq-to-dataset)
+- [Database results](#database-results)
+- [Change sets and sync](#change-sets-and-sync)
+- [JSON serialization](#json-serialization)
+- [Debugging](#debugging)
+- [TypeScript](#typescript)
+- [Errors](#errors)
+- [Extensions beyond System.Data](#extensions-beyond-systemdata)
+- [Migrating from 2.x](#migrating-from-2x)
+- [Differences from .NET](#differences-from-net)
+
+## What's new in 3.0
+
+Version 3 is a full rewrite around the real System.Data model:
+
+- **Row versions.** Every row has Original, Current and Proposed versions. `RowState` is derived from them exactly as in .NET (Detached → Added → Unchanged → Modified → Deleted). Calling `delete()` on an Added row detaches it, and reading a Deleted row's current version throws `DeletedRowInaccessibleException`.
+- **Constraints.** `UniqueConstraint`, `ForeignKeyConstraint` (with `Rule.Cascade / SetNull / SetDefault / None`, `AcceptRejectRule`), `ConstraintCollection`, `DataSet.enforceConstraints`, and `beginLoadData` / `endLoadData`.
+- **ADO.NET expression language.** Used by `DataColumn.expression`, `select()`, `compute()` and `DataView.rowFilter`. It supports `Parent(...)` / `Child(...)` references, aggregates, `LIKE`, `IN`, `IIF`, `CONVERT` and more.
+- **DataSet.** `tables` is a `DataTableCollection`, `relations` is a `DataRelationCollection`, relations create constraints, nested relations are supported, and so are `getChanges`, `merge` with `preserveChanges` and `MissingSchemaAction`, and `mergeFailed`.
+- **Loading.** `load(reader, LoadOption)`, `loadDataRow`, `DataTableReader` / `createDataReader` (an `IDataReader` with typed getters and `getSchemaTable`).
+- **Events.** `columnChanging/Changed`, `rowChanging/Changed`, `rowDeleting/Deleted`, `tableNewRow`, `tableClearing/Cleared`, `collectionChanged`, `listChanged`, `mergeFailed`, `initialized`.
+- **DataView.** It is backed by `DataRowView` and supports `rowStateFilter` (`DataViewRowState`), `find` / `findRows`, `addNew`, `toTable(distinct, ...columns)`, `createChildView` and `listChanged`.
+- **XML.** `writeXml` / `readXml` with `XmlWriteMode` (IgnoreSchema, WriteSchema, DiffGram) and `XmlReadMode` (Auto, ReadSchema, IgnoreSchema, InferSchema, DiffGram), and `writeXmlSchema` / `readXmlSchema` (XSD with `msdata` annotations).
+- **LINQ to DataSet.** `asEnumerable()` returns a lazy `Enumerable` with the LINQ operators, `field<T>()`, `copyToDataTable()` and `asDataView()`.
+- **TypeScript.** The declarations were rewritten, with generic typed rows and every enum and exception.
+
+Version 3 has breaking changes. See [Migrating from 2.x](#migrating-from-2x).
 
 ## Installation
 
@@ -78,1235 +77,737 @@ A .NET-style DataTable library for JavaScript and Node.js. Build typed in-memory
 npm install dotnet-datatable
 ```
 
-## Basic Usage
+It requires Node.js 18 or later and ships as CommonJS. ESM `import` works through Node's CommonJS interop.
+
+## Quick start
 
 ```javascript
-// Destructuring
-const { DataTable } = require('dotnet-datatable');
+const { DataTable, DataRowState } = require('dotnet-datatable');
 
-// Direct import
-const DataTable = require('dotnet-datatable').DataTable;
+const table = new DataTable('Customers');
+const id = table.columns.add('Id', 'int32');
+id.autoIncrement = true;
+id.autoIncrementSeed = 1;
+table.columns.add('Name', 'string');
+table.columns.add('Credit', 'decimal');
+table.primaryKey = [id];
 
-// Create a new table
-const dt = new DataTable('Users');
+const row = table.newRow();          // Detached
+row.set('Name', 'Ann');
+row.set('Credit', 120);
+table.rows.add(row);                 // Added, Id = 1
+
+table.rows.add([null, 'Bob', 80]);   // positional values (Id auto-generated)
+table.acceptChanges();               // every row becomes Unchanged
+
+const bob = table.rows.find(2);
+bob.set('Credit', 95);
+console.log(bob.rowState);                          // 'MODIFIED'
+console.log(bob.get('Credit', 'original'));         // 80
+console.log(table.compute('SUM(Credit)', ''));      // 215
+console.log(table.select('Credit > 100').map(r => r.get('Name'))); // ['Ann']
+console.log(bob.rowState === DataRowState.Modified); // true
 ```
 
-## TypeScript Support
+## C# → JavaScript cheat sheet
 
-The package runtime is still plain JavaScript/CommonJS, but TypeScript declarations are included in the npm package. You can use it from TypeScript with named imports and full IntelliSense, similar to `r6-data.js`.
+| C# (System.Data) | JavaScript |
+|---|---|
+| `new DataTable("T")` | `new DataTable('T')` |
+| `table.Columns.Add("Id", typeof(int))` | `table.columns.add('Id', 'int32')` (`'int'`, `'System.Int32'`, `Number` also work) |
+| `table.PrimaryKey = new[] { col }` | `table.primaryKey = [col]` |
+| `var r = table.NewRow(); r["Name"] = "x";` | `const r = table.newRow(); r.set('Name', 'x');` (or `r.Name = 'x'`) |
+| `table.Rows.Add(r)` / `table.Rows.Add(1, "x")` | `table.rows.add(r)` / `table.rows.add([1, 'x'])` |
+| `table.Rows[0]["Name"]` | `table.rows[0].get('Name')` |
+| `r["Name", DataRowVersion.Original]` | `r.get('Name', DataRowVersion.Original)` |
+| `r.Field<int>("Id")` | `r.field('Id')` |
+| `r.IsNull("Name")` | `r.isNull('Name')` |
+| `DBNull.Value` | `null` (also `DBNull.Value`) |
+| `table.Rows.Find(key)` | `table.rows.find(key)` |
+| `table.Select("A > 1", "B DESC")` | `table.select('A > 1', 'B DESC')` |
+| `table.Compute("SUM(A)", "")` | `table.compute('SUM(A)', '')` |
+| `table.GetChanges(DataRowState.Added)` | `table.getChanges(DataRowState.Added)` |
+| `ds.Tables["T"]` | `ds.tables.get('T')` |
+| `ds.Relations.Add("R", parentCol, childCol)` | `ds.relations.add('R', parentCol, childCol)` |
+| `row.GetChildRows("R")` | `row.getChildRows('R')` |
+| `table.RowChanged += handler` | `table.on('rowChanged', handler)` |
+| `new DataView(t, "A > 1", "B", DataViewRowState.CurrentRows)` | `new DataView(t, 'A > 1', 'B', DataViewRowState.CurrentRows)` |
+| `table.AsEnumerable().Where(...)` | `table.asEnumerable().where(...)` |
+| `catch (ConstraintException)` | `catch (e) { if (e instanceof ConstraintException) ... }` |
 
-```typescript
-import {
-  DataSet,
-  DataTable,
-  type DataTableDebugView,
-  type DataTableSchemaDebugView
-} from 'dotnet-datatable';
+## DataColumn
 
-interface Customer {
-  id: number;
-  name: string;
-  email: string;
+```javascript
+const { DataTable, DataColumn, MappingType } = require('dotnet-datatable');
+
+const orders = new DataTable('Orders');
+
+const id = orders.columns.add('OrderId', 'int32');
+id.autoIncrement = true;
+id.autoIncrementSeed = -1;    // the classic ADO.NET "negative temporary keys" pattern
+id.autoIncrementStep = -1;
+id.readOnly = true;
+
+orders.columns.add('Code', 'string', { maxLength: 10, unique: true, allowDBNull: false });
+orders.columns.add('Qty', 'int32', { defaultValue: 1 });
+orders.columns.add('Price', 'decimal');
+orders.columns.add('Created', 'date');
+
+// Computed column (ADO.NET expression). Computed columns are read-only.
+orders.columns.add(new DataColumn('Total', 'decimal', 'Qty * Price'));
+
+// Other column properties
+const notes = orders.columns.add('Notes');   // 'string' by default
+notes.caption = 'Internal notes';
+notes.columnMapping = MappingType.Attribute; // XML mapping
+notes.setOrdinal(1);                         // move the column
+notes.extendedProperties.set('uiHint', 'textarea');
+
+const row = orders.rows.add({ Code: 'A1', Price: 9.5 });
+console.log(row.get('OrderId'), row.get('Qty'), row.get('Total')); // -1 1 9.5
+```
+
+**Types.** The canonical type names are `string`, `char`, `guid`, `number` (Double), `single`, `decimal`, `integer`, `byte`, `sbyte`, `int16`, `int32`, `uint16`, `uint32`, `bigint` (Int64), `uint64`, `boolean`, `date` (DateTime), `timespan`, `json`, `object`, `array`, `buffer` (byte[]) and `any`. Many aliases are accepted:
+- .NET names: `'System.Int32'`, `'Int64'`, `'DateTime'`, `'Guid'`
+- C# keywords: `'int'`, `'long'`, `'bool'`
+- SQL types: `'nvarchar'`, `'bit'`, `'datetime2'`, `'uniqueidentifier'`
+- JavaScript constructors: `Number`, `String`, `Date`, `Boolean`, `BigInt`
+
+Assigned values are converted to the column type, and an invalid value throws `ArgumentException`-like `TypeMismatchError`. A column's `dataType` can change only while the table has no rows, as in .NET.
+
+## DataRow: states, versions and editing
+
+Each row keeps an **Original** record (the last accepted values), a **Current** record and, while it is being edited, a **Proposed** record. `rowState` is derived from these records:
+
+| Action | Original | Current | RowState |
+|---|---|---|---|
+| `newRow()` | — | — | `DETACHED` |
+| `rows.add(row)` | — | ✓ | `ADDED` |
+| `acceptChanges()` | ✓ | ✓ (same) | `UNCHANGED` |
+| `row.set(...)` | ✓ | ✓ (changed) | `MODIFIED` |
+| `row.delete()` | ✓ | — | `DELETED` |
+| `delete()` on an Added row | — | — | `DETACHED` (removed) |
+
+```javascript
+const { DataTable, DataRowVersion, DeletedRowInaccessibleException } = require('dotnet-datatable');
+
+const t = new DataTable('People');
+t.columns.add('Id', 'int32');
+t.columns.add('Name');
+t.primaryKey = [t.columns.get('Id')];
+t.rows.add([1, 'Ann']);
+t.rows.add([2, 'Bob']);
+t.acceptChanges();
+
+const ann = t.rows.find(1);
+
+// BeginEdit / EndEdit / CancelEdit
+ann.beginEdit();
+ann.set('Name', 'Anna');
+console.log(ann.get('Name', DataRowVersion.Proposed)); // 'Anna'
+console.log(ann.get('Name', DataRowVersion.Current));  // 'Ann'
+ann.endEdit();
+console.log(ann.rowState, ann.hasVersion('original')); // 'MODIFIED' true
+
+ann.rejectChanges();                                   // back to 'Ann', UNCHANGED
+
+const bob = t.rows.find(2);
+bob.delete();
+console.log(bob.rowState);                             // 'DELETED'
+console.log(bob.get('Name', 'original'));              // 'Bob'
+try {
+    bob.get('Name');
+} catch (e) {
+    console.log(e instanceof DeletedRowInaccessibleException); // true
+}
+t.rejectChanges();                                     // Bob is back
+
+// Explicit state changes (only allowed on Unchanged rows)
+ann.setModified();
+bob.setAdded();
+
+// Row and column errors
+ann.rowError = 'Check this customer';
+ann.setColumnError('Name', 'Too short');
+console.log(t.hasErrors, ann.getColumnsInError().map(c => c.columnName)); // true ['Name']
+ann.clearErrors();
+
+// Values as an array (DataRow.ItemArray)
+console.log(ann.itemArray); // [1, 'Ann']
+```
+
+Typed accessors are installed for every column, so `row.Name` reads the value and `row.Name = 'x'` calls `row.set('Name', 'x')`. Use `get` / `set` when a column name collides with a `DataRow` member such as `delete` or `table`.
+
+## Constraints
+
+```javascript
+const {
+    DataSet, UniqueConstraint, ForeignKeyConstraint, Rule, AcceptRejectRule, ConstraintException
+} = require('dotnet-datatable');
+
+const ds = new DataSet('Shop');
+const customers = ds.tables.add('Customers');
+customers.columns.add('Id', 'int32');
+customers.columns.add('Email');
+customers.primaryKey = [customers.columns.get('Id')];          // creates the PK UniqueConstraint
+customers.constraints.add(new UniqueConstraint('UQ_Email', customers.columns.get('Email')));
+
+const orders = ds.tables.add('Orders');
+orders.columns.add('Id', 'int32');
+orders.columns.add('CustomerId', 'int32');
+
+const fk = new ForeignKeyConstraint('FK_Orders_Customers',
+    customers.columns.get('Id'), orders.columns.get('CustomerId'));
+fk.deleteRule = Rule.Cascade;      // Cascade | SetNull | SetDefault | None
+fk.updateRule = Rule.Cascade;
+fk.acceptRejectRule = AcceptRejectRule.None;
+orders.constraints.add(fk);
+
+customers.rows.add([1, 'ann@example.com']);
+orders.rows.add([10, 1]);
+
+try {
+    orders.rows.add([11, 99]);     // the parent row does not exist
+} catch (e) {
+    console.log(e instanceof ConstraintException); // true
 }
 
-const customers = DataTable.fromObjects<Customer>([
-  { id: 1, name: 'Mario', email: 'mario@test.it' },
-  { id: 2, name: 'Laura', email: 'laura@test.it' }
-], {
-  tableName: 'Customers',
-  primaryKey: 'id'
-});
+customers.rows.find(1).set('Id', 5);   // cascades to Orders.CustomerId
+console.log(orders.rows[0].get('CustomerId')); // 5
 
-const first = customers.find(1);
-const email = first?.get('email');
+// Bulk loading with constraints suspended (DataTable.BeginLoadData)
+orders.beginLoadData();
+orders.loadDataRow([12, 5], true);
+orders.endLoadData();                  // validates everything at the end
 
-const schema: DataTableSchemaDebugView = customers.getSchema();
-const debugView: DataTableDebugView = customers.toDebugView();
+// Turning enforcement off and on again validates all rows
+ds.enforceConstraints = false;
+orders.rows.add([13, 404]);
+try {
+    ds.enforceConstraints = true;
+} catch (e) {
+    console.log(e.name, orders.rows[orders.rows.count - 1].hasErrors); // ConstraintViolationError true
+}
 ```
+
+## Events
+
+```javascript
+const { DataTable, DataRowAction } = require('dotnet-datatable');
+
+const t = new DataTable('Products');
+t.columns.add('Name');
+t.columns.add('Price', 'decimal');
+
+t.on('columnChanging', e => {
+    if (e.column.columnName === 'Price' && e.proposedValue < 0) {
+        e.proposedValue = 0;                     // handlers can change the value
+    }
+});
+t.on('columnChanged', e => console.log('changed', e.columnName, e.proposedValue));
+t.on('rowChanged', e => console.log('row', e.action));       // DataRowAction
+t.on('rowDeleting', e => console.log('deleting', e.row.get('Name')));
+t.on('tableNewRow', e => e.row.set('Price', 1));             // defaults for new rows
+
+const row = t.newRow();
+row.set('Name', 'Pen');
+t.rows.add(row);                // row Add
+row.set('Price', -5);           // row Change, then: changed Price 0 (same order as .NET)
+console.log(row.get('Price'));  // 0
+t.acceptChanges();              // row Commit
+row.delete();                   // deleting Pen
+console.log(DataRowAction.Rollback); // 'Rollback'
+```
+
+Other events:
+- On a DataTable: `rowChanging`, `rowDeleted`, `tableClearing`, `tableCleared`, `initialized` (after `endInit`) and `mergeFailed`.
+- On the column, constraint, table and relation collections: `collectionChanging` and `collectionChanged`.
+- On a DataView: `listChanged`.
+- On a DataSet: `mergeFailed`.
+
+## Expressions: Select, Compute and computed columns
+
+The ADO.NET expression syntax (`DataColumn.Expression`) is implemented by a real parser. The same engine powers `select`, `compute`, `DataView.rowFilter` and computed columns.
+
+| Category | Supported |
+|---|---|
+| Literals | `123`, `1.5`, `'text'` (`''` escapes a quote), `#2024-01-31#`, `true`, `false`, `null` |
+| Columns | `Name`, `[Unit Price]`, `` `Order Date` `` |
+| Operators | `+ - * / %`, `=`, `<>`, `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, `LIKE` (`*` / `%` wildcards), `IN (...)`, `IS NULL`, `IS NOT NULL`, `BETWEEN ... AND ...` |
+| Functions | `LEN`, `ISNULL`, `IIF`, `TRIM`, `SUBSTRING`, `CONVERT`, plus `LTRIM`, `RTRIM`, `UPPER`, `LOWER`, `REPLACE`, `LEFT`, `RIGHT`, `CONCAT`, `COALESCE`, `NULLIF`, `ABS`, `ROUND`, `CEILING`, `FLOOR`, `POWER`, `SQRT`, `SIGN`, `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND`, `NOW`, `TODAY`, `STARTSWITH`, `ENDSWITH`, `CONTAINS`, `INDEXOF` |
+| Aggregates | `SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `STDEV`, `VAR` |
+| Relations | `Parent.Col`, `Parent(RelationName).Col`, `SUM(Child.Col)`, `COUNT(Child(RelationName).Id)` |
+
+```javascript
+const { DataSet, DataColumn, DataExpression } = require('dotnet-datatable');
+
+const ds = new DataSet();
+const customers = ds.tables.add('Customers');
+customers.columns.add('Id', 'int32');
+customers.columns.add('Name');
+const orders = ds.tables.add('Orders');
+orders.columns.add('CustomerId', 'int32');
+orders.columns.add('Amount', 'decimal');
+ds.relations.add('CustOrders', customers.columns.get('Id'), orders.columns.get('CustomerId'));
+
+customers.rows.add([1, 'Ann']);
+customers.rows.add([2, 'Bob']);
+orders.rows.add([1, 100]);
+orders.rows.add([1, 50]);
+orders.rows.add([2, 20]);
+
+customers.columns.add(new DataColumn('OrderTotal', 'decimal', 'SUM(Child.Amount)'));
+orders.columns.add(new DataColumn('CustomerName', 'string', 'Parent.Name'));
+
+console.log(customers.rows[0].get('OrderTotal'));                     // 150
+console.log(orders.rows[2].get('CustomerName'));                      // 'Bob'
+console.log(orders.compute('AVG(Amount)', 'CustomerId = 1'));         // 75
+console.log(customers.select("Name LIKE 'A*' OR OrderTotal < 50", 'Name DESC').length); // 2
+console.log(orders.select('Amount BETWEEN 30 AND 120').length);       // 2
+
+// Standalone evaluation
+console.log(DataExpression.evaluate("IIF(qty > 10, 'bulk', 'retail')", { qty: 12 })); // 'bulk'
+console.log(DataExpression.evaluate("CONVERT('42', System.Int32) + 1"));               // 43
+
+// Custom functions receive the evaluated arguments: fn(arg1, arg2, ..., context)
+DataExpression.registerFunction('DOUBLE', x => x * 2, { minArgs: 1, maxArgs: 1 });
+console.log(orders.compute('SUM(Amount)', '') + DataExpression.evaluate('DOUBLE(5)')); // 180
+```
+
+`select(filter, sort, DataViewRowState)` also accepts a JavaScript predicate `row => boolean` or a criteria object `{ Name: 'Ann' }`. String comparisons follow `table.caseSensitive` (false by default, as in .NET).
+
+## DataView and DataRowView
+
+```javascript
+const { DataTable, DataView, DataViewRowState, ListChangedType } = require('dotnet-datatable');
+
+const t = new DataTable('Products');
+t.columns.add('Id', 'int32');
+t.columns.add('Name');
+t.columns.add('Price', 'decimal');
+t.primaryKey = [t.columns.get('Id')];
+[[1, 'Pen', 2], [2, 'Book', 15], [3, 'Lamp', 30]].forEach(v => t.rows.add(v));
+t.acceptChanges();
+
+const view = new DataView(t, 'Price > 1', 'Price DESC', DataViewRowState.CurrentRows);
+console.log(view.count);                 // 3
+for (const drv of view) {                // DataRowView items
+    console.log(drv.get('Name'));        // Lamp, Book, Pen
+}
+
+view.sort = 'Name ASC';
+console.log(view.find('Lamp'));          // 1 (index in the view, -1 when missing)
+console.log(view.findRows('Pen').length);// 1
+
+view.on('listChanged', e => console.log(e.listChangedType, e.newIndex));
+
+const drv = view.addNew();               // DataRowView of a pending new row
+drv.set('Id', 4);
+drv.set('Name', 'Desk');
+drv.set('Price', 120);
+drv.endEdit();                           // the row is added to the table
+
+view.get(0).set('Price', 3);             // edit through the view
+view.get(0).delete();
+
+// Row-state filtered views
+const deleted = new DataView(t, '', '', DataViewRowState.Deleted);
+console.log(deleted.count);              // 1
+const original = new DataView(t, '', 'Id', DataViewRowState.ModifiedOriginal);
+
+// DataView.ToTable(distinct, columns)
+const names = new DataView(t, '', 'Name').toTable('Names', true, 'Name');
+console.log(names.columns.count, names.rows.count);   // 1 3
+
+console.log(ListChangedType.ItemAdded, t.defaultView.count, original.count);
+```
+
+`createChildView(relation)` on a `DataRowView` returns a view of the related child rows, which is how master/detail grids are bound. `view.rowFilter` also accepts a predicate or a criteria object. The fluent 2.x helpers (`where`, `orderBy`, `thenBy`, `take`, `skip`, `getRows`, `toObjects`) are still available.
+
+## DataSet and DataRelation
+
+```javascript
+const { DataSet } = require('dotnet-datatable');
+
+const ds = new DataSet('Store');                  // default name: 'NewDataSet'
+const customers = ds.tables.add('Customers');
+customers.columns.add('Id', 'int32');
+customers.columns.add('Name');
+const orders = ds.tables.add('Orders');
+orders.columns.add('Id', 'int32');
+orders.columns.add('CustomerId', 'int32');
+
+// Creates a UniqueConstraint on the parent and a ForeignKeyConstraint on the child
+const rel = ds.relations.add('CustomerOrders',
+    customers.columns.get('Id'), orders.columns.get('CustomerId'));
+rel.nested = true;                                 // nested elements in XML
+
+customers.rows.add([1, 'Ann']);
+orders.rows.add([100, 1]);
+orders.rows.add([101, 1]);
+
+const ann = customers.rows[0];
+console.log(ann.getChildRows('CustomerOrders').length);              // 2
+console.log(orders.rows[0].getParentRow('CustomerOrders').get('Name')); // 'Ann'
+console.log(rel.childKeyConstraint.deleteRule);                      // 'Cascade'
+
+// Collections
+console.log(ds.tables.count, ds.tables.contains('Orders'), ds.relations.count); // 2 true 1
+for (const table of ds.tables) console.log(table.tableName);
+console.log(customers.childRelations.length, orders.parentRelations.length);    // 1 1
+
+// Multi-column relations: ds.relations.add('R', [colA, colB], [colX, colY])
+// Relations without constraints:  ds.relations.add('R', parent, child, false)
+
+ds.acceptChanges();
+console.log(ds.hasChanges());                       // false
+```
+
+## Loading data: Load, LoadOption, LoadDataRow, DataTableReader
+
+```javascript
+const { DataTable, LoadOption } = require('dotnet-datatable');
+
+const source = new DataTable('Products');
+source.columns.add('Id', 'int32');
+source.columns.add('Name');
+source.primaryKey = [source.columns.get('Id')];
+source.rows.add([1, 'Pen']);
+source.rows.add([2, 'Book']);
+
+// IDataReader over one or more tables
+const reader = source.createDataReader();
+while (reader.read()) {
+    console.log(reader.getInt32(0), reader.getString(reader.getOrdinal('Name')));
+}
+console.log(source.createDataReader().getSchemaTable().rows.count); // 2 (one per column)
+
+// DataTable.Load creates the schema from the reader when the table is empty
+const target = new DataTable('Products');
+target.load(source.createDataReader());
+console.log(target.rows.count, target.rows[0].rowState);   // 2 'UNCHANGED'
+
+// LoadOption decides how incoming rows combine with existing ones (matched by primary key)
+target.primaryKey = [target.columns.get('Id')];
+target.rows.find(1).set('Name', 'Local edit');
+source.rows.find(1).set('Name', 'Server value');
+
+target.load(source.createDataReader(), LoadOption.PreserveChanges);
+const pen = target.rows.find(1);
+console.log(pen.get('Name'), pen.get('Name', 'original')); // 'Local edit' 'Server value'
+
+// LoadDataRow: find-or-add by primary key
+target.loadDataRow([3, 'Lamp'], true);                 // OverwriteChanges → Unchanged
+target.loadDataRow([2, 'Notebook'], LoadOption.Upsert);
+console.log(target.rows.find(2).rowState);             // 'MODIFIED'
+```
+
+| LoadOption | Existing row | New row |
+|---|---|---|
+| `OverwriteChanges` | Original and Current are overwritten, so the row becomes Unchanged | Unchanged |
+| `PreserveChanges` (default) | Only Original is overwritten and local edits are kept | Unchanged |
+| `Upsert` | Only Current is overwritten, so the row becomes Modified (or stays Added) | Added |
+
+`load` also accepts any object with the `IDataReader` shape (`read`, `fieldCount`, `getName`, `getValue`), an array of plain objects, or another DataTable. `ds.load(reader, LoadOption.OverwriteChanges, 'Customers', 'Orders')` fills several tables from a multi-result reader.
+
+## Merge, GetChanges, Copy and Clone
+
+```javascript
+const { DataTable, MissingSchemaAction } = require('dotnet-datatable');
+
+const local = new DataTable('Items');
+local.columns.add('Id', 'int32');
+local.columns.add('Name');
+local.primaryKey = [local.columns.get('Id')];
+local.rows.add([1, 'A']);
+local.rows.add([2, 'B']);
+local.acceptChanges();
+
+const schemaOnly = local.clone();          // structure only
+const full = local.copy();                 // structure + data with states and versions
+console.log(schemaOnly.rows.count, full.rows.count); // 0 2
+
+local.rows.find(2).set('Name', 'B-local');
+local.rows.add([3, 'C']);
+
+const changes = local.getChanges();         // a DataTable, or null when nothing changed
+console.log(changes.rows.count);            // 2
+
+// The "server" sends back fresh data, with an extra column
+const server = full.copy();
+server.columns.add('Stock', 'int32');
+server.rows.find(1).set('Name', 'A-server');
+server.rows.find(2).set('Name', 'B-server');
+server.acceptChanges();
+
+local.merge(server, true, MissingSchemaAction.Add);   // preserveChanges = true
+console.log(local.columns.contains('Stock'));         // true
+console.log(local.rows.find(1).get('Name'));          // 'A-server' (it was unchanged locally)
+console.log(local.rows.find(2).get('Name'));          // 'B-local' (local edit preserved)
+console.log(local.rows.find(2).get('Name', 'original')); // 'B-server'
+```
+
+With `preserveChanges = false` (the default), incoming values overwrite both versions. `MissingSchemaAction` can be `Add` (the default), `AddWithKey`, `Ignore` or `Error`. Schema conflicts raise `mergeFailed`. `DataSet.merge` accepts a DataSet, a DataTable or an array of rows, and also brings in the relations. `DataSet.getChanges()` includes the parent rows that changed child rows need.
+
+## XML, XSD and DiffGram
+
+```javascript
+const { DataSet, XmlWriteMode, XmlReadMode } = require('dotnet-datatable');
+
+const ds = new DataSet('Store');
+const t = ds.tables.add('Products');
+t.columns.add('Id', 'int32');
+t.columns.add('Name');
+t.primaryKey = [t.columns.get('Id')];
+t.rows.add([1, 'Pen']);
+t.acceptChanges();
+t.rows.find(1).set('Name', 'Fountain pen');
+
+const plain = ds.getXml();                                    // XmlWriteMode.IgnoreSchema
+const withSchema = ds.writeXml(XmlWriteMode.WriteSchema);     // inline XSD + data
+const diffgram = ds.writeXml(XmlWriteMode.DiffGram);          // current + <diffgr:before>
+const xsd = ds.getXmlSchema();
+
+const copy = ds.clone();                                      // a DiffGram needs the schema, as in .NET
+copy.readXml(diffgram, XmlReadMode.DiffGram);
+const row = copy.tables.get('Products').rows[0];
+console.log(row.rowState, row.get('Name', 'original'));       // 'MODIFIED' 'Pen'
+
+const inferred = new DataSet();
+console.log(inferred.readXml(plain));                         // 'InferSchema'
+console.log(inferred.tables.get('Products').rows.count);      // 1
+
+console.log(withSchema.includes('xs:schema'), xsd.includes('msdata:PrimaryKey'));
+```
+
+- `writeXml(target, mode)` writes to a file path, a callback `(xml) => {}` or a writable stream, and always returns the XML string as well. `writeXmlSchema` / `readXmlSchema` work with XSD only.
+- `XmlReadMode.Auto` detects DiffGrams and inline schemas, and otherwise infers the schema. Inference creates nested relations, with hidden `<Parent>_Id` columns as in .NET.
+- `MappingType.Attribute`, `SimpleContent` and `Hidden` column mappings are respected, and so are nested relations, namespaces and `_xHHHH_` name escaping.
+- `DataTable` also has `writeXml`, `readXml`, `getXml`, `writeXmlSchema` and `readXmlSchema`.
+
+## LINQ to DataSet
+
+```javascript
+const { DataTable, Enumerable } = require('dotnet-datatable');
+
+const sales = DataTable.fromObjects([
+    { region: 'EU', product: 'Pen', amount: 10 },
+    { region: 'EU', product: 'Book', amount: 25 },
+    { region: 'US', product: 'Pen', amount: 7 }
+], { tableName: 'Sales' });
+
+const byRegion = sales.asEnumerable()
+    .where(r => r.field('amount') > 5)
+    .groupBy(r => r.field('region'))
+    .select(g => ({ region: g.key, total: g.sum(r => r.field('amount')) }))
+    .orderByDescending(x => x.total)
+    .toArray();
+console.log(byRegion); // [ { region: 'EU', total: 35 }, { region: 'US', total: 7 } ]
+
+// CopyToDataTable / AsDataView
+const pens = sales.asEnumerable().where(r => r.field('product') === 'Pen').copyToDataTable();
+console.log(pens.rows.count);                                  // 2
+const view = sales.asEnumerable().orderBy('amount').asDataView();
+console.log(view.get(0).get('amount'));                        // 7
+
+console.log(Enumerable.range(1, 5).where(n => n % 2).sum());   // 9
+```
+
+The available operators are: `where`, `select`, `selectMany`, `orderBy` / `thenBy` (and their `Descending` variants), `groupBy`, `join`, `groupJoin`, `distinct`, `distinctBy`, `union`, `intersect`, `except`, `concat`, `zip`, `skip`, `take`, `skipWhile`, `takeWhile`, `chunk`, `first`, `last`, `single` (each with `OrDefault`), `elementAt`, `any`, `all`, `contains`, `count`, `sum`, `average`, `min`, `max`, `minBy`, `maxBy`, `aggregate`, `sequenceEqual`, `toArray`, `toDictionary`, `toLookup` and `toSet`. Execution is deferred, as in .NET. A string selector is read as a column name.
+
+## Database results
+
+The package does not connect to databases or run SQL. It turns results that you already got from any client into DataTables. Column types are inferred from field metadata when it is available.
+
+```javascript
+const { DataTable, DataSet } = require('dotnet-datatable');
+
+// Plain object arrays (Prisma, Knex, Drizzle, Sequelize raw, SQLite...)
+const users = DataTable.fromObjects([{ id: 1, name: 'Ann' }], { tableName: 'Users', primaryKey: 'id' });
+
+// Provider result objects: pg { rows, fields }, mysql2 [rows, fields], mssql { recordset(s) },
+// libSQL { rows, columns }, OracleDB { rows, metaData }, { data: [...] } wrappers, custom rowsPath/fieldsPath
+const oracle = DataTable.fromQueryResult({
+    rows: [[1, 'Mario']],
+    metaData: [{ name: 'ID', dbTypeName: 'NUMBER' }, { name: 'FULL_NAME', dbTypeName: 'VARCHAR2' }]
+}, { tableName: 'Users', primaryKey: 'id', columnNameTransform: 'camelCase' });
+console.log(oracle.find(1).get('fullName')); // 'Mario'
+
+// Several recordsets (e.g. mssql) into a DataSet with relations
+const ds = DataSet.fromRecordsets([
+    [{ id: 1, name: 'Ann' }],
+    [{ id: 10, userId: 1 }]
+], {
+    tableNames: ['Users', 'Orders'],
+    relations: [{ name: 'UserOrders', parentTable: 'Users', parentColumn: 'id', childTable: 'Orders', childColumn: 'userId' }]
+});
+console.log(ds.tables.get('Users').rows[0].getChildRows('UserOrders').length, users.rows.count); // 1 1
+```
+
+Metadata mapping is best effort. Here is how the main database types map:
+
+| Database | Database types → column type |
+|---|---|
+| PostgreSQL | `int2/int4` → integer, `int8` → bigint, `numeric/float` → number, `bool` → boolean, `timestamp/date` → date, `json/jsonb` → json, `bytea` → buffer |
+| MySQL | `INT` → integer, `BIGINT` → bigint, `TINYINT(1)` → boolean, `DATETIME` → date, `JSON` → json, `BLOB` → buffer |
+| SQL Server | `int` → integer, `bigint` → bigint, `bit` → boolean, `datetime2` → date, `varbinary` → buffer |
+| SQLite | `INTEGER`, `REAL`, `TEXT`, `BLOB` |
+| OracleDB | `NUMBER` → number, `VARCHAR2` → string, `DATE` → date, `BLOB` → buffer |
+
+Loader options:
+- `columns`, `includeColumns`, `excludeColumns`, `renameColumns`
+- `columnNameTransform`, `convertTypes`, `strict`
+- `rowState`, `clearBeforeLoad`
+
+## Change sets and sync
+
+`getChangeSet()` returns a plain, serializable snapshot of the pending changes, and `getCommands()` returns insert/update/delete descriptors keyed by primary key. You can send either to an API and apply it elsewhere:
 
 ```javascript
 const { DataTable } = require('dotnet-datatable');
 
-const users = new DataTable('Users');
-```
-
-The change tracking subpath is typed too:
-
-```typescript
-import { DataTableChangeSet } from 'dotnet-datatable/change-tracking';
-
-const changeSet = DataTableChangeSet.fromTable(customers);
-```
-
-## Debugging & Inspection
-
-DataTable, DataRow, DataColumn, DataView and DataSet expose debug-friendly serializers and Node.js custom inspect output. This makes `console.log()`, `console.dir()`, `util.inspect()`, the VS Code Debug Console and Watch panels much easier to read without requiring an IDE extension.
-
-```javascript
-const { DataSet, DataTable } = require('dotnet-datatable');
-
-const customers = new DataTable('Customers');
-customers.addColumn('ID', 'number', { primaryKey: true });
-customers.addColumn('Name', 'string');
-customers.addColumn('Email', 'string');
-customers.addRow({ ID: 1, Name: 'Mario', Email: 'mario@test.it' });
-customers.addRow({ ID: 2, Name: 'Laura', Email: 'laura@test.it' });
-
-// Uses Node.js custom inspect under the hood.
-console.log(customers);
-
-// Array of plain objects, ready for console.table().
-console.table(customers.toConsoleTable());
-
-// Stable object payload for custom debug tools or future IDE visualizers.
-console.dir(customers.toDebugView(), { depth: null });
-
-// Schema-only view.
-console.dir(customers.getSchema(), { depth: null });
-
-// Small preview for large tables. Default is 10 rows.
-console.table(customers.getPreview(5));
-```
-
-Example DataSet and DataView inspection:
-
-```javascript
-const dataSet = new DataSet('CRM');
-dataSet.addTable(customers);
-
-console.dir(dataSet.toDebugView(), { depth: null });
-
-const activeCustomers = customers
-  .createView()
-  .where('ID', '>=', 1)
-  .orderBy('Name', 'asc');
-
-console.table(activeCustomers.getPreview(5));
-console.dir(activeCustomers.toDebugView(), { depth: null });
-```
-
-Useful methods:
-
-- `dataTable.toArray()` returns row objects using the existing export behavior.
-- `dataTable.toDebugView()` returns `{ type, name, columns, rows, rowCount, columnCount, preview }`.
-- `dataTable.toDebugString()` returns the same readable text used by custom inspect.
-- `dataTable.toConsoleTable()` returns plain objects for `console.table()`.
-- `dataRow.toObject()` returns a plain object with the row values.
-- `dataView.toDebugView()` includes source table, rows, row count, sort/filter summary and preview.
-- `dataSet.toDebugView()` includes all table debug views and relation metadata.
-
-## Database Integration
-`dotnet-datatable` does not connect to databases, execute SQL, or act as an ORM. Use any external client to run your query, then load the returned rows or query result object into a DataTable.
-
-Supported input shapes include:
-- Plain arrays of objects, such as Prisma, Knex, SQLite and Drizzle results
-- PostgreSQL `pg` results: `{ rows: [...], fields: [...] }`
-- MySQL `mysql2` results: `[rows, fields]`
-- SQL Server `mssql` results: `{ recordset: [...], recordsets: [...] }`
-- Sequelize model instances or plain objects
-- Custom wrappers with `rowsPath`, such as `{ data: { items: [...] } }`
-
-```javascript
-// PostgreSQL
-const { Pool } = require('pg');
-const pool = new Pool(config);
-
-const result = await pool.query('SELECT * FROM products');
-const products = DataTable.fromQueryResult(result, {
-    tableName: 'Products',
-    primaryKey: 'id',
-    useFieldMetadata: true
-});
-
-// MySQL
-const mysql = require('mysql2/promise');
-const connection = await mysql.createConnection(config);
-const mysqlResult = await connection.execute('SELECT * FROM products');
-
-const mysqlProducts = DataTable.fromQueryResult(mysqlResult, {
-    tableName: 'Products',
-    primaryKey: 'id'
-});
-
-// Prisma, Knex, SQLite, Drizzle or any plain object rows
-const rows = await prisma.product.findMany();
-const prismaProducts = DataTable.fromObjects(rows, {
-    tableName: 'Products',
-    primaryKey: 'id'
-});
-```
-
-## Provider Result Mapping
-
-`dotnet-datatable` stays driver-neutral: it accepts results already returned by your database package and maps them into `DataTable` / `DataSet` instances. It does not connect to databases, execute SQL, or generate SQL commands.
-
-```javascript
-const users = DataTable.fromQueryResult(resultFromAnyClient, {
-    tableName: 'Users',
-    primaryKey: 'id',
-    useFieldMetadata: true
-});
-```
-
-Supported result families include:
-
-- Plain arrays from Prisma, Knex, Drizzle, Sequelize, Kysely, SQLite and similar libraries
-- PostgreSQL `pg` results: `{ rows, fields }`
-- `postgres.js` / Neon-style row arrays with `.columns` metadata
-- MySQL `mysql2` tuples: `[rows, fields]`
-- SQL Server `mssql` recordsets: `{ recordset, recordsets }`
-- SQLite/libSQL-style `{ rows, columns }`, including array rows mapped through column metadata
-- OracleDB-style `{ rows, metaData }`, including array rows mapped through metadata
-- Supabase/PostgREST or API wrappers such as `{ data: [...] }`
-- Custom wrappers with `rowsPath` and `fieldsPath`
-
-Array-row providers are normalized before loading:
-
-```javascript
-const oracleUsers = DataTable.fromQueryResult({
-    rows: [[1, 'Mario']],
-    metaData: [
-        { name: 'ID', dbTypeName: 'NUMBER' },
-        { name: 'FULL_NAME', dbTypeName: 'VARCHAR2' }
-    ]
-}, {
-    tableName: 'Users',
-    primaryKey: 'id',
-    columnNameTransform: 'camelCase'
-});
-
-console.log(oracleUsers.find(1).get('fullName')); // 'Mario'
-```
-
-For backend state tracking you can still extract a pure in-memory change snapshot:
-
-```javascript
-const changeSet = users.getChangeSet();
-console.log(changeSet.modified[0].changedColumns);
-```
-
-You can also apply a change set to another table or dataset (useful for sync and patch workflows):
-
-```javascript
-const source = DataTable.fromObjects([
-    { id: 1, name: 'Alice' },
-    { id: 2, name: 'Bob' }
-], { tableName: 'Users', primaryKey: 'id' });
-
+const source = DataTable.fromObjects([{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }],
+    { tableName: 'Users', primaryKey: 'id' });
 source.acceptChanges();
 source.find(1).set('name', 'Alice Updated');
 source.find(2).delete();
 source.addRow({ id: 3, name: 'Cara' });
 
 const changeSet = source.getChangeSet();
+console.log(changeSet.modified[0].changedColumns);       // ['name']
 
-const target = DataTable.fromObjects([
-    { id: 1, name: 'Alice' },
-    { id: 2, name: 'Bob' }
-], { tableName: 'Users', primaryKey: 'id' });
+const target = DataTable.fromObjects([{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }],
+    { tableName: 'Users', primaryKey: 'id' });
+target.applyChangeSet(changeSet, { missingRowAction: 'error', conflictPolicy: 'overwrite', strict: true });
+console.log(target.toObjects());   // [ { id: 1, name: 'Alice Updated' }, { id: 3, name: 'Cara' } ]
 
-target.applyChangeSet(changeSet, {
-    missingRowAction: 'error',
-    conflictPolicy: 'overwrite',
-    strict: true
-});
+const { inserts, updates, deletes } = source.getCommands();
+console.log(inserts.length, updates.length, deletes.length); // 1 1 1
 ```
 
-You can also import the change-tracking helpers directly:
+The `DataTableChangeSet` and `DataSetChangeSet` classes are also available from `dotnet-datatable/change-tracking`.
 
-```javascript
-const {
-    DataTableChangeSet,
-    DataSetChangeSet
-} = require('dotnet-datatable/change-tracking');
-
-const tableChanges = DataTableChangeSet.fromTable(users);
-const dataSetChanges = DataSetChangeSet.fromDataSet(dataSet);
-```
-
-## Features
-
-- Strongly typed columns
-- Computed columns via `expression: (row) => ...`
-- Row management
-- Sorting and filtering
-- Data validation
-- Fast primary key lookups and unique checks (internal indexes)
-- Case-sensitive or case-insensitive column lookup via `dataTable.caseSensitive`
-- ChangeSet apply for sync/patch workflows (`applyChangeSet()`)
-- Row editing (`beginEdit/endEdit/cancelEdit`) and row versions (`get(..., 'original'|'current'|'proposed')`)
-- Computed columns via `expression` string or function
-- Multi-column unique constraints, check constraints and foreign key constraints
-- Command generation from ChangeSet (`getCommands()`)
-- Query result loading
-- Database integration
-- Enterprise-style merge for DataTable and DataSet
-- DataSet support for related tables 
-- DataView for filtered views of tables
-- ChangeSet snapshots for backend state tracking
-- Advanced schema management and serialization
-
-## Methods
-
-### Table Operations
-
-#### Creating a Table
-```javascript
-const dt = new DataTable('TableName');
-```
-
-Column name lookup is case-insensitive by default. You can enable full case-sensitive behavior:
-
-```javascript
-const dt = new DataTable('Users');
-dt.caseSensitive = true;
-
-dt.addColumn('Name', 'string');
-dt.addColumn('name', 'string');
-```
-
-#### Adding Columns
-```javascript
-// Add a column with type
-dt.addColumn('age', 'number');
-dt.addColumn('name', 'string');
-dt.addColumn('birthDate', 'date');
-
-// Add column without type
-dt.addColumn('description');
-```
-
-Column options (constraints and defaults):
-
-```javascript
-dt.addColumn('id', 'number', { primaryKey: true, allowNull: false, readOnly: true, defaultValue: 0 });
-dt.addColumn('email', 'string', { unique: true });
-dt.addColumn('createdAt', 'date', { defaultValue: () => new Date() });
-```
-
-Read-only columns can be set while the row is `DETACHED`:
-
-```javascript
-const row = dt.newRow();
-row.set('id', 1);     // ok (DETACHED)
-dt.rows.add(row);     // now ADDED
-row.set('id', 2);     // throws (read-only)
-```
-
-#### Adding Rows
-```javascript
-// Add row with object
-dt.addRow({ name: 'John', age: 30, birthDate: new Date('1993-01-01') });
-
-// Add row with array
-dt.addRow(['Jane', 25, new Date('1998-01-01')]);
-
-// Create and add row manually
-const row = dt.newRow();
-row.set('name', 'Alice');
-row.set('age', 28);
-dt.rows.add(row);
-```
-
-Primary key, unique and find:
-
-```javascript
-const users = new DataTable('Users');
-users.addColumn('id', 'number', { primaryKey: true });
-users.addColumn('email', 'string', { unique: true });
-
-users.addRow({ id: 1, email: 'a@test.com' });
-users.addRow({ id: 2, email: 'b@test.com' });
-
-const u1 = users.find(1);
-console.log(u1.get('email')); // 'a@test.com'
-```
-
-Composite primary key:
-
-```javascript
-const sessions = new DataTable('Sessions');
-sessions.addColumn('tenantId', 'number', { allowNull: false });
-sessions.addColumn('userId', 'number', { allowNull: false });
-sessions.addColumn('token', 'string');
-
-sessions.setPrimaryKey(['tenantId', 'userId']);
-
-sessions.addRow({ tenantId: 1, userId: 10, token: 'x' });
-const s = sessions.find([1, 10]);
-console.log(s.get('token')); // 'x'
-```
-
-### Row Operations
-```javascript
-// Get value using row index and column name (recommended method)
-const value = dt.rows(0).get("value");  // Gets value from first row, column "value"
-const name = dt.rows(1).get("name");    // Gets value from second row, column "name"
-
-// Alternative ways to get values
-const name = row.get('name');    // Recommended
-const age = row.item('age');     // Supported for backwards compatibility
-
-// Set value
-row.set('name', 'NewName');
-
-// Remove row (physical removal from collection)
-dt.removeRow(0);
-
-// Mark row as deleted (change tracking)
-dt.deleteRow(0);
-
-// Clear all rows
-dt.clear();
-```
-
-### Row State Management
-dotnet-datatable provides comprehensive row state tracking to monitor changes to your data. Each row has a state that indicates whether it has been added, modified, deleted, or remains unchanged.
-
-#### Row States
-- `DETACHED`: Row created via `newRow()` that is not part of the table yet
-- `ADDED`: New row that hasn't been saved
-- `MODIFIED`: Existing row that has been changed
-- `DELETED`: Row marked for deletion
-- `UNCHANGED`: Row with no pending changes
-
-Rows loaded with `DataTable.fromObjects()`, `fromRows()`, `fromQueryResult()` or `loadRows()` are initialized as `UNCHANGED` by default and keep a copy of their original values.
-
-#### Editing and Row Versions
-```javascript
-row.acceptChanges();
-
-row.beginEdit();
-row.set('name', 'Mario Updated');
-
-console.log(row.get('name', 'current'));   // old value
-console.log(row.get('name', 'proposed'));  // new value
-
-row.cancelEdit(); // discards proposed values
-
-row.beginEdit();
-row.set('name', 'Mario Updated');
-row.endEdit();    // commits values and sets MODIFIED if changed
-console.log(row.get('name', 'original'));  // original value
-```
-
-#### Individual Row State Operations
-```javascript
-// Check row state
-const row = dt.rows(0);
-console.log(row.getRowState()); // 'DETACHED', 'ADDED', 'MODIFIED', 'DELETED', or 'UNCHANGED'
-
-// Check if row has changes
-if (row.hasChanges()) {
-    console.log('Row has unsaved changes');
-}
-
-// Accept changes (mark as UNCHANGED)
-row.acceptChanges();
-
-// Reject changes (revert to original values)
-row.rejectChanges();
-
-// Mark row for deletion
-row.delete();
-console.log(row.getRowState()); // 'DELETED'
-
-// Example workflow
-const row = dt.newRow();
-row.set('name', 'John');
-console.log(row.getRowState()); // 'DETACHED'
-
-dt.rows.add(row);
-console.log(row.getRowState()); // 'ADDED'
-
-row.acceptChanges();
-console.log(row.getRowState()); // 'UNCHANGED'
-
-row.set('name', 'Jane');
-console.log(row.getRowState()); // 'MODIFIED'
-console.log(row.hasChanges()); // true
-
-row.rejectChanges();
-console.log(row.get('name')); // 'John' (reverted)
-console.log(row.getRowState()); // 'UNCHANGED'
-```
-
-#### Table-Level State Operations
-```javascript
-// Accept all changes in the table
-dt.acceptChanges();
-
-// Reject all changes in the table
-dt.rejectChanges();
-
-// Get all rows with changes
-const changedRows = dt.getChanges();
-console.log(`${changedRows.length} rows have changes`);
-
-// Get changed rows by state
-const onlyModified = dt.getChanges('MODIFIED');
-
-// Get rows by specific state
-const addedRows = dt.getRowsByState('ADDED');
-const modifiedRows = dt.getRowsByState('MODIFIED');
-const deletedRows = dt.getRowsByState('DELETED');
-
-// Check if table has any changes
-if (dt.hasChanges()) {
-    console.log('Table has unsaved changes');
-    
-    // Show summary of changes
-    console.log(`Added: ${dt.getRowsByState('ADDED').length}`);
-    console.log(`Modified: ${dt.getRowsByState('MODIFIED').length}`);
-    console.log(`Deleted: ${dt.getRowsByState('DELETED').length}`);
-}
-
-// Practical example: Save changes workflow
-async function saveChanges(dataTable) {
-    if (!dataTable.hasChanges()) {
-        console.log('No changes to save');
-        return;
-    }
-    
-    try {
-        const changes = dataTable.getChanges();
-        
-        for (const row of changes) {
-            const state = row.getRowState();
-            
-            if (state === 'ADDED') {
-                // Insert new row to database
-                await insertRow(row);
-            } else if (state === 'MODIFIED') {
-                // Update existing row in database
-                await updateRow(row);
-            } else if (state === 'DELETED') {
-                // Delete row from database
-                await deleteRow(row);
-            }
-        }
-        
-        // Accept all changes after successful save
-        dataTable.acceptChanges();
-        console.log('All changes saved successfully');
-        
-    } catch (error) {
-        console.error('Error saving changes:', error);
-        // Optionally reject changes on error
-        // dataTable.rejectAllChanges();
-    }
-}
-```
-
-#### DataRowState Utility Methods
-```javascript
-const { DataRowState } = require('dotnet-datatable');
-
-// Check if a state represents a changed row
-console.log(DataRowState.isChanged('MODIFIED')); // true
-console.log(DataRowState.isChanged('ADDED')); // true
-console.log(DataRowState.isChanged('UNCHANGED')); // false
-
-// Check if a state represents an unchanged row
-console.log(DataRowState.isUnchanged('UNCHANGED')); // true
-console.log(DataRowState.isUnchanged('MODIFIED')); // false
-```
-
-#### Advanced State Management Methods
-```javascript
-// Get detailed summary of all changes
-const summary = dt.getChangesSummary();
-console.log(summary);
-/* Output:
-{
-    totalRows: 10,
-    addedCount: 2,
-    modifiedCount: 3,
-    deletedCount: 1,
-    unchangedCount: 4,
-    hasChanges: true,
-    addedRows: [DataRow, DataRow],
-    modifiedRows: [DataRow, DataRow, DataRow],
-    deletedRows: [DataRow]
-}
-*/
-
-// Use summary for detailed reporting
-if (summary.hasChanges) {
-    console.log(`Changes detected:`);
-    console.log(`- ${summary.addedCount} new rows`);
-    console.log(`- ${summary.modifiedCount} modified rows`);
-    console.log(`- ${summary.deletedCount} deleted rows`);
-    console.log(`- ${summary.unchangedCount} unchanged rows`);
-}
-
-// Clear all change tracking without losing data
-// This sets all rows to UNCHANGED state
-dt.clearChanges();
-console.log(dt.hasChanges()); // false
-
-// Practical example: Reset tracking after manual sync
-async function syncWithDatabase(dataTable) {
-    const summary = dataTable.getChangesSummary();
-    
-    if (!summary.hasChanges) {
-        console.log('No changes to sync');
-        return;
-    }
-    
-    console.log(`Syncing ${summary.addedCount + summary.modifiedCount + summary.deletedCount} changes...`);
-    
-    // Perform database operations...
-    // After successful sync, clear the change tracking
-    dataTable.clearChanges();
-    
-    console.log('Sync completed, change tracking reset');
-}
-```
-
-### Data Operations
-
-#### Filtering Data
-The DataTable provides two methods for filtering data:
-- `select()`: Works directly with row values as plain objects. Access values using dot notation (e.g., `row.age`)
-- `findRows()`: Works with DataRow objects. Access values using the get() method (e.g., `row.get('age')`)
-
-Examples:
-```javascript
-// Using select - direct property access
-const adults = dt.select(row => row.age >= 18);
-const activeUsers = dt.select(row => row.age > 25 && row.active === true);
-
-// Using findRows - using get() method
-const johns = dt.findRows({ name: 'John' });
-const over25 = dt.findRows(row => row.get('age') > 25);
-```
-
-### Query Result Loading
-
-Use `fromObjects`, `fromRows`, `fromRecords` or `fromQueryResult` to import data that was already fetched by another library. Imported rows are marked as `UNCHANGED` and their `originalValues` are populated, so later edits are tracked as `MODIFIED`.
-
-```javascript
-const users = DataTable.fromObjects([
-    { id: 1, name: 'Mario', active: true },
-    { id: 2, name: 'Luca', active: false }
-], {
-    tableName: 'Users',
-    primaryKey: 'id'
-});
-
-users.rows[0].set('name', 'Mario Rossi');
-console.log(users.rows[0].getRowState()); // 'MODIFIED'
-console.log(users.rows[0].originalValues.name); // 'Mario'
-```
-
-Query result shape detection:
-
-```javascript
-const pgTable = DataTable.fromQueryResult(pgResult, {
-    tableName: 'Users',
-    primaryKey: 'id',
-    useFieldMetadata: true
-});
-
-const mysqlTable = DataTable.fromQueryResult(mysqlResult, {
-    tableName: 'Users',
-    primaryKey: 'id'
-});
-
-const customTable = DataTable.fromQueryResult(apiResult, {
-    rowsPath: 'data.items',
-    tableName: 'Users'
-});
-```
-
-Loading into an existing table:
-
-```javascript
-const table = new DataTable('Users');
-table.addColumn('id', 'number', { primaryKey: true });
-table.addColumn('name', 'string');
-
-table.loadRows(rows, {
-    clearBeforeLoad: true,
-    autoCreateColumns: false,
-    validateSchema: true,
-    convertTypes: true
-});
-```
-
-Common loading options:
-
-```javascript
-{
-    tableName: 'Users',
-    primaryKey: 'id',
-    columns: {},
-    includeColumns: [],
-    excludeColumns: [],
-    renameColumns: { user_id: 'id' },
-    columnNameTransform: 'camelCase',
-    inferSchema: true,
-    useFieldMetadata: true,
-    autoCreateColumns: true,
-    validateSchema: true,
-    convertTypes: true,
-    rowState: 'UNCHANGED',
-    preserveOriginalValues: true,
-    strict: false
-}
-```
-
-### Merge Operations
-`DataTable.merge()` imports rows from another table with the same table name and a compatible schema. Rows are matched by primary key, updated when found, and inserted when missing. If no primary key is configured, source rows are appended.
-
-```javascript
-const users = new DataTable('Users');
-users.addColumn('id', 'number', { primaryKey: true });
-users.addColumn('name', 'string');
-users.addColumn('email', 'string');
-
-users.addRow({ id: 1, name: 'Alice', email: 'alice@old.test' });
-users.acceptChanges();
-
-const otherUsers = new DataTable('Users');
-otherUsers.addColumn('id', 'number', { primaryKey: true });
-otherUsers.addColumn('name', 'string');
-otherUsers.addColumn('email', 'string');
-otherUsers.addColumn('role', 'string');
-
-otherUsers.addRow({ id: 1, name: 'Alice Remote', email: 'alice@new.test', role: 'admin' });
-otherUsers.addRow({ id: 2, name: 'Bob', email: 'bob@test.test', role: 'user' });
-
-const result = users.merge(otherUsers, {
-  preserveChanges: true,
-  missingSchemaAction: 'add'
-});
-
-console.log(result);
-// {
-//   tableName: 'Users',
-//   addedColumns: ['role'],
-//   ignoredColumns: [],
-//   updatedRows: 1,
-//   insertedRows: 1,
-//   preservedRows: 0,
-//   skippedRows: 0,
-//   primaryKeyAdded: null
-// }
-```
-
-Merge options:
-
-- `preserveChanges`: when `true`, local `ADDED` rows are left untouched and locally modified column values are preserved.
-- `missingSchemaAction: 'add'`: add source columns missing from the target table.
-- `missingSchemaAction: 'ignore'`: ignore source columns missing from the target table.
-- `missingSchemaAction: 'error'`: throw if the source schema contains missing target columns. This is the default.
-
-`DataSet.merge()` applies the same behavior by table name. With `missingSchemaAction: 'add'`, missing tables are cloned into the target dataset and compatible missing relations are added.
-
-```javascript
-const company = new DataSet('Company');
-const incoming = new DataSet('Company');
-
-// configure tables on both datasets...
-
-const summary = company.merge(incoming, {
-  preserveChanges: true,
-  missingSchemaAction: 'add'
-});
-```
-
-For database refresh scenarios where you already have plain rows, use `mergeRows()`:
-
-```javascript
-const result = users.mergeRows(freshRows, {
-  primaryKey: 'id',
-  updateExisting: true,
-  addMissing: true,
-  markModified: false
-});
-
-console.log(result.updatedRows);
-console.log(result.insertedRows);
-```
-
-### Advanced Filtering Criteria
-dotnet-datatable supports various operators for advanced filtering. Here are all available operators:
-
-```javascript
-// Examples of all available operators
-dt.findRows({
-    // Comparison operators
-    age: { $gt: 25 },          // Greater than (>)
-    score: { $gte: 90 },       // Greater than or equal (>=)
-    price: { $lt: 100 },       // Less than (<)
-    quantity: { $lte: 50 },    // Less than or equal (<=)
-    status: { $ne: 'active' }, // Not equal (!=)
-    
-    // Membership operators
-    category: { $in: ['A', 'B', 'C'] },  // Value exists in array
-    
-    // String operators
-    name: { $contains: 'john' },     // String contains 'john'
-    
-    // Regular expressions
-    email: /gmail\.com$/,  // Ends with gmail.com
-    
-    // Exact values
-    active: true,          // Exactly matches true
-    type: 'user'          // Exactly matches 'user'
-});
-
-// Practical examples of combined use
-const results = dt.findRows({
-    age: { $gt: 18, $lt: 30 },           // Age between 18 and 30
-    name: { $contains: 'smith' },         // Name contains 'smith'
-    roles: { $in: ['admin', 'editor'] },  // Role is admin or editor
-    email: /^[a-z]+@company\.com$/        // Company email
-});
-
-// Custom function search
-const filtered = dt.findRows(row => {
-    const age = row.get('age');
-    const status = row.get('status');
-    return age > 25 && status === 'active';
-});
-```
-
-DataView string filters are also supported and can use `AND/OR`, parentheses and simple functions:
-
-```javascript
-const view = dt.createView({
-  filter: "(age >= 18 AND active = true) OR (UPPER(name) = 'ADMIN')"
-});
-```
-
-All supported operators:
-- `$gt`: Greater than
-- `$gte`: Greater than or equal to
-- `$lt`: Less than
-- `$lte`: Less than or equal to
-- `$ne`: Not equal to
-- `$in`: Value exists in array
-- `$contains`: String contains value
-- RegExp: Support for regular expressions
-
-#### Sorting
-```javascript
-// Simple sort
-dt.sort('age', 'asc');
-
-// Multiple criteria sort
-dt.sortMultiple(
-    { column: 'age', order: 'desc' },
-    { column: 'name', order: 'asc' }
-);
-
-// Custom sort
-dt.sortBy(row => row.get('age') + row.get('name'));
-```
-
-#### Loading Data from Database
-The package receives data that was already fetched by your database client. It does not create connections or execute queries.
-
-```javascript
-// PostgreSQL example
-const { Pool } = require('pg');
-const pool = new Pool(config);
-
-const result = await pool.query('SELECT * FROM products WHERE category = $1', ['electronics']);
-const products = DataTable.fromQueryResult(result, {
-    tableName: 'Products',
-    primaryKey: 'id',
-    useFieldMetadata: true
-});
-
-// MySQL example
-const mysql = require('mysql2/promise');
-const connection = await mysql.createConnection(config);
-const mysqlResult = await connection.execute('SELECT * FROM products WHERE price > ?', [100]);
-const mysqlProducts = DataTable.fromQueryResult(mysqlResult, {
-    tableName: 'Products',
-    primaryKey: 'id'
-});
-
-// Loading into an existing table is also supported
-const dt = new DataTable('Products');
-dt.addColumn('id', 'number', { primaryKey: true });
-dt.addColumn('name', 'string');
-dt.loadRows(result.rows, { clearBeforeLoad: true });
-
-// Load from array of objects
-const data = [
-    { id: 1, name: 'John' },
-    { id: 2, name: 'Jane' }
-];
-const users = DataTable.fromRows(data, { tableName: 'Users', primaryKey: 'id' });
-```
-
-### Column Operations
-```javascript
-// Check if column exists
-dt.columnExists('name');
-
-// Remove column
-dt.removeColumn('age');
-
-// Computed column via expression function (read-only)
-dt.addColumn('fullName', 'string', {
-    expression: (row) => `${row.firstName} ${row.lastName}`
-});
-
-const r = dt.newRow();
-r.set('firstName', 'Mario');
-r.set('lastName', 'Rossi');
-console.log(r.get('fullName')); // "Mario Rossi"
-
-// Computed column via expression string (read-only)
-dt.addColumn('emailUpper', 'string', { expression: "UPPER(email)" });
-```
-
-### Table Manipulation
-```javascript
-// Clone table
-const newTable = dt.clone();
-
-// Iterate through rows
-for (const row of newTable) {
-    console.log(row.get('name')); // using recommended get() method
-}
-
-// Select rows (DataRow[]) using DataView-like filter and optional sort
-const adults = dt.selectRows("age >= 18", "name asc");
-
-// Aggregates
-const total = dt.compute("SUM(amount)", "status = 'paid'");
-
-// Join and groupBy helpers
-const joined = dt.join(otherTable, { on: 'id', type: 'inner' });
-const groups = dt.groupBy(['status'], { total: { fn: 'SUM', column: 'amount' } });
-
-// Full roundtrip serialization (schema + row state + original/proposed values)
-const snapshot = dt.serialize();
-const restored = DataTable.deserialize(snapshot);
-```
-
-### DataSet Operations
-DataSet allows you to manage multiple related tables and define relationships between them.
+## JSON serialization
 
 ```javascript
 const { DataSet, DataTable } = require('dotnet-datatable');
 
-// Create a new dataset
-const ds = new DataSet('CompanyData');
+const t = DataTable.fromObjects([{ id: 1, at: new Date('2024-01-01'), big: 10n }], { tableName: 'T', primaryKey: 'id' });
+t.acceptChanges();
+t.rows[0].set('big', 11n);
 
-// Add tables to the dataset
-const employees = ds.addTable('Employees');
-employees.addColumn('id', 'number');
-employees.addColumn('name', 'string');
-employees.addColumn('departmentId', 'number');
+const json = t.serialize();                  // schema + rows + states + original values
+const back = DataTable.deserialize(json);
+console.log(back.rows[0].rowState, back.rows[0].get('big', 'original'), back.rows[0].get('at') instanceof Date);
+// 'MODIFIED' 10n true
 
-const departments = ds.addTable('Departments');
-departments.addColumn('id', 'number');
-departments.addColumn('name', 'string');
-
-// Add data
-departments.addRow({ id: 1, name: 'HR' });
-departments.addRow({ id: 2, name: 'IT' });
-
-employees.addRow({ id: 1, name: 'John', departmentId: 2 });
-employees.addRow({ id: 2, name: 'Jane', departmentId: 1 });
-
-// Create a relation between tables
-const relation = ds.addRelation(
-    'EmpDeptRelation',
-    'Departments', 
-    'Employees',
-    'id',
-    'departmentId'
-);
-
-// Get related rows
-const itDept = departments.findOne({ id: 2 });
-const itEmployees = ds.getChildRows(itDept, 'EmpDeptRelation');
-console.log(itEmployees); // [{ id: 1, name: 'John', departmentId: 2 }]
-
-// Get parent row
-const john = employees.findOne({ name: 'John' });
-const johnsDept = ds.getParentRow(john, 'EmpDeptRelation');
-console.log(johnsDept.get('name')); // 'IT'
+const ds = new DataSet('S');
+ds.tables.add(back);
+const restored = DataSet.deserialize(ds.serialize());   // relations and foreign keys included
+console.log(restored.tables.get('T').rows.count);       // 1
+console.log(JSON.stringify(t.toObjects({ dateMode: 'iso-string', bigIntMode: 'string' })));
 ```
 
-Foreign key constraints (optional enforcement) can be attached to relations:
+`toJSON()` and `toObjects()` produce plain data. `serialize` / `deserialize` round-trip everything, including dates, bigints, buffers, row states and versions.
 
-```javascript
-ds.enforceConstraints = true;
-ds.addForeignKeyConstraint('EmpDeptRelation', {
-  deleteRule: 'restrict',   // or 'cascade' | 'setnull'
-  updateRule: 'cascade'     // or 'restrict' | 'setnull'
-});
-```
-
-You can also build a DataSet directly from multiple query result arrays or SQL Server-style recordsets:
-
-```javascript
-const ds = DataSet.fromRecordsets([
-    usersRows,
-    ordersRows
-], {
-    tableNames: ['Users', 'Orders'],
-    relations: [
-        {
-            name: 'UserOrders',
-            parentTable: 'Users',
-            parentColumn: 'id',
-            childTable: 'Orders',
-            childColumn: 'user_id'
-        }
-    ]
-});
-
-const relation = ds.getRelation('UserOrders');
-const orders = relation.getChildRows(userRow);
-const user = relation.getParentRow(orderRow);
-```
-
-### DataView Operations
-DataView provides a filtered and sorted view of a DataTable.
-```javascript
-const { DataTable, DataView } = require('dotnet-datatable');
-
-// Create a table
-const users = new DataTable('Users');
-users.addColumn('id', 'number');
-users.addColumn('name', 'string');
-users.addColumn('age', 'number');
-users.addColumn('active', 'boolean');
-
-// Add some data
-users.addRow({ id: 1, name: 'John', age: 25, active: true });
-users.addRow({ id: 2, name: 'Jane', age: 30, active: true });
-users.addRow({ id: 3, name: 'Bob', age: 22, active: false });
-users.addRow({ id: 4, name: 'Alice', age: 35, active: true });
-
-// Create a view of active users sorted by age
-const activeUsersView = new DataView(
-    users,
-    { active: true },  // Filter
-    'age',            // Sort by
-    'desc'            // Sort order
-);
-
-// Use the view
-console.log(`Active users: ${activeUsersView.count}`); // 3
-
-// Get the first row (oldest active user due to desc sort)
-const oldest = activeUsersView.firstRow;
-console.log(oldest.get('name')); // 'Alice'
-
-// Iterate through view rows
-for (const row of activeUsersView) {
-    console.log(`${row.get('name')}: ${row.get('age')}`);
-}
-// Output:
-// Alice: 35
-// Jane: 30
-// John: 25
-
-// Create a new table from the view
-const activeUsersTable = activeUsersView.toTable();
-
-// Get view data as array of objects
-const activeUsersArray = activeUsersView.toArray();
-```
-
-The fluent API is also available:
-
-```javascript
-const activeAdults = users
-    .createView()
-    .where('active', '=', true)
-    .where('age', '>', 18)
-    .orderBy('name', 'asc')
-    .skip(20)
-    .take(10)
-    .toObjects();
-
-const quickView = users.createView({
-    filter: "age >= 18 AND active = true",
-    sort: 'name ASC'
-});
-```
-
-### Advanced Schema Management
-
-The DataTable provides advanced schema management capabilities for working with table structures:
+## Debugging
 
 ```javascript
 const { DataTable } = require('dotnet-datatable');
+const t = DataTable.fromObjects([{ id: 1, name: 'Ann' }], { tableName: 'People', primaryKey: 'id' });
 
-// Create a table with schema
-const users = new DataTable('Users');
-users.addColumn('id', 'number');
-users.addColumn('name', 'string');
-users.addColumn('age', 'number');
-
-// Mark column as primary key
-users.columns._columns.get('id').isPrimaryKey = true;
-users.columns._columns.get('id').allowNull = false;
-
-// Export the schema to a portable format
-const schema = users.exportSchema();
-console.log(schema);
-/* Output:
-{
-  tableName: 'Users',
-  caseSensitive: false,
-  columns: [
-    {
-      name: 'id',
-      dataType: 'number',
-      allowNull: false,
-      defaultValue: null,
-      expression: null,
-      readOnly: false,
-      unique: true,
-      ordinal: 0,
-      caption: 'id',
-      isPrimaryKey: true
-    },
-    // ...other columns
-  ],
-  primaryKey: ['id'],
-  uniqueConstraints: []
-}
-*/
-
-// Save schema to JSON
-const schemaJson = users.serializeSchema();
-// Later, recreate the table from JSON
-const recreatedTable = DataTable.deserializeSchema(schemaJson);
-
-// Create another table with a different schema
-const updatedUsers = new DataTable('UpdatedUsers');
-updatedUsers.addColumn('id', 'number');
-updatedUsers.addColumn('name', 'string');
-updatedUsers.addColumn('age', 'number');
-updatedUsers.addColumn('email', 'string'); // New column
-updatedUsers.columns._columns.get('name').allowNull = false; // Changed nullability
-
-// Compare schemas
-const differences = users.compareSchema(updatedUsers);
-console.log(differences);
-/* Output:
-{
-  missingColumns: ['email'],
-  extraColumns: [],
-  typeMismatches: [],
-  nullabilityDifferences: [
-    {
-      column: 'name',
-      thisAllowNull: true,
-      otherAllowNull: false
-    }
-  ]
-}
-*/
-
-// Update schema
-const updateResult = users.updateSchema(updatedUsers);
-console.log(updateResult);
-/* Output:
-{
-  addedColumns: ['email'],
-  removedColumns: [],
-  modifiedColumns: [
-    {
-      column: 'name',
-      change: 'allowNull',
-      from: true,
-      to: false
-    }
-  ]
-}
-*/
-
-// Create a table from an existing schema
-const newTable = DataTable.importSchema({
-  tableName: 'Products',
-  columns: [
-    { name: 'id', dataType: 'number', allowNull: false, defaultValue: null },
-    { name: 'name', dataType: 'string', allowNull: false },
-    { name: 'price', dataType: 'number', defaultValue: 0 },
-    { name: 'createdAt', dataType: 'date', defaultValue: () => new Date() }
-  ],
-  primaryKey: ['id']
-});
+console.log(t.toDebugString());         // aligned text grid with row states
+console.table(t.toConsoleTable());
+console.log(t.toDebugView().rowCount);  // structured snapshot (also on DataRow, DataView, DataSet)
+console.log(t.getSchema().primaryKey);  // ['id']
 ```
-The schema management features allow you to:
 
-- Export table structure to a portable format
-- Create tables from existing schemas
-- Compare schemas between tables to identify differences
-- Update a table's schema to match another
-- Serialize/deserialize schemas to JSON
+## TypeScript
 
-This is especially useful for:
+Declarations ship with the package. Rows can be typed:
 
-- -Creating table structures dynamically based on configuration
-- Migrating data between different schema versions
-- Generating table documentation
-- Schema validation and enforcement
+```typescript
+import { DataTable, DataRowVersion, LoadOption, ConstraintException } from 'dotnet-datatable';
 
-## Supported Data Types
-* string
-* number
-* integer
-* date
-* boolean
-* object
-* array
-* json
-* bigint
-* buffer
-* any
+interface Customer { id: number; name: string; email: string; }
 
-## Advanced Database Usage
-The DataTable automatically creates columns based on query result rows and, when available, field metadata. This is best-effort mapping and does not require any database package dependency:
+const customers = DataTable.fromObjects<Customer>([{ id: 1, name: 'Ann', email: 'a@x.it' }], {
+  tableName: 'Customers', primaryKey: 'id'
+});
 
-- PostgreSQL `int2/int4` -> integer, `int8` -> bigint, `numeric/float` -> number, `varchar/text` -> string, `bool` -> boolean, `timestamp/date` -> date, `json/jsonb` -> json, `bytea` -> buffer
-- MySQL `INT` -> integer, `BIGINT` -> bigint, `DECIMAL/FLOAT/DOUBLE` -> number, `VARCHAR/TEXT` -> string, `DATE/DATETIME/TIMESTAMP` -> date, `TINYINT(1)` -> boolean, `JSON` -> json, `BLOB` -> buffer
-- SQL Server `int/smallint/tinyint` -> integer, `bigint` -> bigint, `decimal/numeric/float/real/money` -> number, `varchar/nvarchar/text` -> string, `bit` -> boolean, `date/datetime/datetime2` -> date, `varbinary` -> buffer
-- SQLite `INTEGER` -> integer, `REAL` -> number, `TEXT` -> string, `BLOB` -> buffer
-- OracleDB `NUMBER` -> number, `VARCHAR2/NVARCHAR2/CHAR` -> string, `DATE/TIMESTAMP` -> date, `BLOB/RAW` -> buffer, `CLOB` -> string, `JSON` -> json
+const row = customers.rows.find(1);
+const name: string | undefined = row?.get('name');            // typed by column
+const original = row?.get('email', DataRowVersion.Original);
+const total = customers.asEnumerable().count(r => r.name.startsWith('A')); // typed accessors
+```
 
-This makes it perfect for scenarios where you need to:
-- Cache database results
-- Manipulate query results before display
-- Create temporary data structures from database queries
-- Transform data before sending to the frontend
+## Errors
 
-Limitations:
+Each exception is exported under its 2.x name and under its .NET name:
 
-- The package does not connect to databases.
-- The package does not execute SQL queries.
-- The package is not an ORM.
-- It does not replace Prisma, Sequelize, TypeORM, Drizzle or Knex.
-- Complex SQL-like DataView filter strings are intentionally limited.
+| .NET | Library class |
+|---|---|
+| `DataException` | `DataTableError` (base class) |
+| `ConstraintException` | `ConstraintViolationError` (`DuplicatePrimaryKeyError` is a subclass) |
+| `NoNullAllowedException` | `NoNullAllowedError` |
+| `ReadOnlyException` | `ReadOnlyColumnError` |
+| `InvalidConstraintException` | `InvalidConstraintError` |
+| `RowNotInTableException` | `RowNotInTableError` |
+| `DeletedRowInaccessibleException` | `DeletedRowInaccessibleError` |
+| `VersionNotFoundException` | `VersionNotFoundError` |
+| `MissingPrimaryKeyException` | `MissingPrimaryKeyError` |
+| `DuplicateNameException` | `DuplicateNameError` |
+| `InvalidExpressionException` | `InvalidExpressionError` |
+| `SyntaxErrorException` | `ExpressionSyntaxError` |
+| `EvaluateException` | `EvaluateError` |
 
-## Error Handling
-The library throws errors for:
-* Invalid column operations
-* Type mismatches
-* Null violations
-* Duplicate columns
+These classes are thrown as well: `ColumnNotFoundError`, `TypeMismatchError`, `SchemaMismatchError`, `InvalidRowStateError`.
+
+## Extensions beyond System.Data
+
+The 2.x convenience API is kept, so these keep working:
+- **Building tables:** `DataTable.fromObjects / fromQueryResult`, `addColumn`, `addRow`.
+- **Finding rows:** `find`, `findRows`, `findOne`.
+- **Reshaping data:** `join`, `groupBy`, `distinct`, `union`, `sort*`.
+- **Merging rows:** `mergeRows` and `loadRows`.
+- **Schemas:** `exportSchema` / `importSchema` / `compareSchema` / `updateSchema`.
+- **Check constraints:** `CheckConstraint` / `addCheckConstraint` (SQL CHECK constraints).
+- **DataSet helpers:** `addTable`, `table(name)`, `addRelation(name, parentTable, childTable, parentCol, childCol)`, `getRelation`.
+- **Change tracking:** `getChangeSet` / `applyChangeSet` / `getCommands`.
+- **Debugging:** the debug helpers above.
+
+## Migrating from 2.x
+
+| 2.x | 3.0 |
+|---|---|
+| `table.clone()` copied the data | `clone()` copies the **schema only** (as in .NET). Use `copy()` for schema + data. |
+| `table.getChanges()` returned an array of rows | Returns a `DataTable` (or `null`). Use `getChangedRows()` for the old array. |
+| `ds.tables` was a `Map` | It is a `DataTableCollection`. `get`, `has`, `keys`, `values`, `entries`, `forEach` and `size` still work, and it is now indexable (`ds.tables[0]`) with `count`, `contains` and `add(name)`. |
+| `ds.relations` was an array | It is a `DataRelationCollection`. Array helpers (`find`, `filter`, `map`, `length`, iteration) still work. |
+| Relations were navigation only | Relations create a `UniqueConstraint` and a `ForeignKeyConstraint` by default. Pass `createConstraints = false` for the old behavior. |
+| `view.sort(...)` was a method | `sort` is a string property (`view.sort = 'Name DESC'`). Use `setSort()` / `orderBy()` for the fluent style. |
+| Iterating a DataView yielded `DataRow` objects | It yields `DataRowView` objects. Use `view.getRows()` for DataRows. `drv.get(...)` / `drv.row` still work. |
+| `merge` overwrote current values | With `preserveChanges = true`, incoming values go to the Original version and local edits are kept. The default `missingSchemaAction` is `'add'`. |
+| `select()` returned rows or a view in some overloads | It always returns `DataRow[]`. |
+| You could read the values of a deleted row | Reading a deleted row's current version throws `DeletedRowInaccessibleException`. Read it with `row.get(col, 'original')`. |
+| `delete()` on an Added row marked it Deleted | The row is detached, as in .NET. |
+| `rows.remove(row)` | Now behaves like .NET: delete followed by accept (no Deleted state is left behind). |
+| `new DataSet()` was named `''` | The default name is `'NewDataSet'`. |
+| `view.toTable()` produced Unchanged rows | Its rows are `Added`, as in .NET. |
+
+## Differences from .NET
+
+- JavaScript has no indexers, so `row["Name"]` becomes `row.get('Name')` or `row.Name`, and `Rows[0]` becomes `rows[0]`. `DBNull.Value` is `null`.
+- Events use `on(name, handler)` and receive a single event-args object.
+- `decimal` is stored as a JavaScript `number`. Use `bigint` for 64-bit integers.
+- There is no `DataAdapter` or `DbCommand`, so no database I/O. Use `load()` with your own reader, or `fromQueryResult()`, and send `getCommands()` / `getChangeSet()` to your data layer.
+- Binary remoting serialization is not available (`remotingFormat` is informational). Use `serialize()` or XML.
+- Typed DataSets (XSD code generation) are out of scope. Use TypeScript generics instead.
 
 ## License
+
 MIT
 
 ## Disclaimer
 
-A DataTable-inspired data structure for JavaScript and TypeScript, designed for developers who like the .NET DataTable, DataView and DataSet programming model.
-
-This project is not affiliated with Microsoft or the official .NET project.
+This project is an independent JavaScript implementation of the System.Data programming model. It is not affiliated with or endorsed by Microsoft or the .NET Foundation.

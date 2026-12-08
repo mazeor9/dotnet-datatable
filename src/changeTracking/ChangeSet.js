@@ -21,9 +21,7 @@ class DataTableChangeSet {
         };
 
         for (const row of table.rows || []) {
-            const state = typeof row.getRowState === 'function'
-                ? row.getRowState()
-                : DataRowState.UNCHANGED;
+            const state = row.rowState || DataRowState.UNCHANGED;
 
             if (state === DataRowState.ADDED) {
                 changes.added.push(createAddedChange(table, row, primaryKey, options));
@@ -74,7 +72,7 @@ class DataSetChangeSet {
 
     static fromDataSet(dataSet, options = {}) {
         const tables = [];
-        for (const table of dataSet.tables.values()) {
+        for (const table of dataSet.tables) {
             const changeSet = DataTableChangeSet.fromTable(table, options);
             if (options.includeUnchangedTables === true || changeSet.hasChanges) {
                 tables.push(changeSet);
@@ -167,9 +165,10 @@ function createDeletedChange(table, row, primaryKey, options) {
 
 function getRowValues(table, row, version, options) {
     const result = {};
+    // Deleted rows only have an Original version; Added rows only a Current one.
     const source = version === 'original'
-        ? row.originalValues || row._originalValues || {}
-        : row.currentValues || row._values || {};
+        ? row._original || row._current || {}
+        : row._current || row._original || row._proposed || {};
 
     for (const column of table.columns) {
         const columnName = column.columnName;

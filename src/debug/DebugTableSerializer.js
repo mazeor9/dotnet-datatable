@@ -51,7 +51,7 @@ function rowToDebugView(row) {
     return {
         type: 'DataRow',
         tableName: row._table ? row._table.tableName : undefined,
-        rowState: typeof row.getRowState === 'function' ? row.getRowState() : row._rowState,
+        rowState: row.rowState,
         values: rowToObject(row, { serializeValues: true })
     };
 }
@@ -90,13 +90,14 @@ function viewToDebugView(view, options = {}) {
         rows,
         rowCount: rows.length,
         sort: describeSorts(view._sorts),
-        filter: describeFilters(view._filters),
+        filter: view.rowFilter || describeFilters([view._filterFn, ...(view._extraFilters || [])].filter(Boolean)),
+        rowStateFilter: view.rowStateFilter,
         preview: DebugPreview.limitRecords(rows, maxRows)
     };
 }
 
 function dataSetToDebugView(dataSet, options = {}) {
-    const tables = Array.from(dataSet.tables.values()).map(table => tableToDebugView(table, options));
+    const tables = dataSet.tables.toArray().map(table => tableToDebugView(table, options));
 
     return {
         type: 'DataSet',
@@ -104,7 +105,7 @@ function dataSetToDebugView(dataSet, options = {}) {
         dataSetName: dataSet.dataSetName,
         tables,
         tableCount: tables.length,
-        relations: (dataSet.relations || []).map(DebugSchemaSerializer.serializeRelation)
+        relations: dataSet.relations.toArray().map(DebugSchemaSerializer.serializeRelation)
     };
 }
 
@@ -135,16 +136,21 @@ function getColumns(table) {
 }
 
 function shouldIncludeRow(row, options) {
-    if (options.includeDeleted === true || typeof row.getRowState !== 'function') {
+    if (options.includeDeleted === true) {
         return true;
     }
-    return row.getRowState() !== 'DELETED';
+    return row.rowState !== 'DELETED';
 }
 
+/** Reads the value shown for a row: Original for deleted rows, Proposed while editing. */
 function readRowValue(row, columnName, serializeValues) {
-    const value = typeof row.get === 'function'
-        ? row.get(columnName)
-        : row._values[columnName];
+    let value;
+    try {
+        const column = row._table.columns.find(columnName);
+        value = column ? row._readValue(column, row._displayRecordVersion()) : undefined;
+    } catch (_) {
+        value = undefined;
+    }
 
     return serializeValues
         ? DebugSchemaSerializer.serializeDebugValue(value)
@@ -167,10 +173,10 @@ function describeSorts(sorts) {
         if (sort.comparer) {
             return '[comparer]';
         }
-        if (sort.expression) {
-            return `[expression] ${sort.direction || 'asc'}`;
+        if (sort.selector) {
+            return `[selector] ${sort.desc ? 'desc' : 'asc'}`;
         }
-        return `${sort.columnName} ${sort.direction || 'asc'}`;
+        return `${sort.column ? sort.column.columnName : sort.columnName} ${sort.desc ? 'desc' : 'asc'}`;
     }).join(', ');
 }
 

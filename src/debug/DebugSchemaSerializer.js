@@ -7,6 +7,8 @@ function serializeColumn(column) {
         readOnly: column.readOnly,
         unique: column.unique,
         primaryKey: column.isPrimaryKey,
+        autoIncrement: column.autoIncrement || undefined,
+        expression: typeof column.expression === 'string' && column.expression ? column.expression : undefined,
         ordinal: column.ordinal,
         caption: column.caption,
         maxLength: column.maxLength,
@@ -30,7 +32,7 @@ function getTableSchema(table) {
 }
 
 function getDataSetSchema(dataSet) {
-    const tables = Array.from(dataSet.tables.values()).map(getTableSchema);
+    const tables = dataSet.tables.toArray().map(getTableSchema);
 
     return {
         type: 'DataSetSchema',
@@ -38,18 +40,24 @@ function getDataSetSchema(dataSet) {
         dataSetName: dataSet.dataSetName,
         tables,
         tableCount: tables.length,
-        relations: (dataSet.relations || []).map(serializeRelation)
+        relations: dataSet.relations.toArray().map(serializeRelation)
     };
 }
 
 function serializeRelation(relation) {
-    return {
+    const output = {
         name: relation.relationName,
         parentTable: relation.parentTable ? relation.parentTable.tableName : undefined,
         parentColumn: relation.parentColumn ? relation.parentColumn.columnName : undefined,
         childTable: relation.childTable ? relation.childTable.tableName : undefined,
         childColumn: relation.childColumn ? relation.childColumn.columnName : undefined
     };
+    // Multi-column relations also list every column (single-column ones keep the 2.x shape).
+    if (relation.parentColumns && relation.parentColumns.length > 1) {
+        output.parentColumns = relation.parentColumns.map(column => column.columnName);
+        output.childColumns = relation.childColumns.map(column => column.columnName);
+    }
+    return output;
 }
 
 function getColumns(table) {

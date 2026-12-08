@@ -1,4 +1,5 @@
 const { TypeMismatchError } = require('../errors');
+const DataTypes = require('../core/DataTypes');
 const { describeValueType, isBuffer } = require('../utils/typeUtils');
 
 const POSTGRES_TYPES = {
@@ -154,8 +155,19 @@ class TypeMapper {
         if (type === null || type === undefined || type === '') {
             return 'any';
         }
+        if (typeof type === 'function') {
+            return DataTypes.normalizeType(type);
+        }
         const lower = String(type).toLowerCase();
-        return TYPE_ALIASES[lower] || lower;
+        if (TYPE_ALIASES[lower]) {
+            return TYPE_ALIASES[lower];
+        }
+        try {
+            // .NET / SQL names understood by the core type registry (System.Int32, uniqueidentifier...).
+            return DataTypes.normalizeType(type);
+        } catch (_) {
+            return lower;
+        }
     }
 
     static inferValueType(value) {
